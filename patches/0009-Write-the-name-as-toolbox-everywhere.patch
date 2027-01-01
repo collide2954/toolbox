@@ -1,0 +1,1924 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:04:25 +0000
+Subject: [PATCH 9/9] Write the name as toolbox everywhere
+
+The command, the package and the images are called toolbox, but the messages, the manuals and the hostname of new
+containers had Toolbx.
+
+The names of files in existing containers, /run/.toolbxenv, the variables for the tests, and addresses on the web stay.
+
+diff --git a/README.md b/README.md
+index e5c91a4..7f4a657 100644
+--- a/README.md
++++ b/README.md
+@@ -1,27 +1,16 @@
+ ![README](data/gfx/README.gif)
+ 
+-[Toolbx](https://containertoolbx.org/) is a tool for Linux, which allows the
++[Toolbox](https://containertoolbx.org/) is a tool for Linux, which allows the
+ use of interactive command line environments for software development and
+ troubleshooting the host operating system, without having to install software
+ on the host. It is built on top of [Podman](https://podman.io/) and other
+ standard container technologies from [OCI](https://opencontainers.org/).
+ 
+ > [!NOTE]
+-> Toolbx was
+-> [previously](https://github.com/containers/toolbox/commit/c3403dae8cb0544e)
+-> known as Toolbox, and even
+-> [before that](https://github.com/containers/toolbox/commit/c6b5a4836fe63601)
+-> as Fedora Toolbox. Work is in progress to update the name to Toolbx in
+-> various places. Thus this Git repository and the binary are still `toolbox`
+-> and the package may still be `toolbox` on various systems.
+->
+-> If you'd like to help,
+-> [here's](https://github.com/containers/toolbox/commit/c3403dae8cb0544e) a
+-> to-do list.
+->
+-> "Toolbx" with a capital "T" and without an "o" is now the canonical name.
+-
+-Toolbx environments have seamless access to the user's home directory, the
++> Upstream also writes the name as "Toolbx". This fork uses "toolbox"
++> everywhere.
++
++Toolbox environments have seamless access to the user's home directory, the
+ Wayland and X11 sockets, networking (including Avahi and CA certificates),
+ removable devices (like USB sticks), systemd journal, SSH agent, D-Bus,
+ ulimits, `/dev` and the udev database, etc. The host file system can be
+@@ -36,7 +25,7 @@ install software as (or in) containers — they mostly don't even have package
+ managers like DNF or YUM. This makes it difficult to set up a development
+ environment or troubleshoot the operating system in the usual way.
+ 
+-Toolbx solves this problem by providing a fully mutable container within which
++Toolbox solves this problem by providing a fully mutable container within which
+ one can install their favorite development and troubleshooting tools, editors
+ and SDKs. For example, it's possible to do `yum install ansible` without
+ affecting the base operating system.
+@@ -45,11 +34,11 @@ However, this tool doesn't *require* using an OSTree based system. It works
+ equally well on Fedora Workstation and Server, and that's a useful way to
+ incrementally adopt containerization.
+ 
+-The Toolbx environment is based on an [OCI](https://www.opencontainers.org/)
++The toolbox environment is based on an [OCI](https://www.opencontainers.org/)
+ image. On Fedora this is the `fedora-toolbox` image. This image is used to
+-create a Toolbx container that offers the interactive command line environment.
++create a toolbox container that offers the interactive command line environment.
+ 
+-Note that Toolbx makes no promise about security beyond what's already
++Note that toolbox makes no promise about security beyond what's already
+ available in the usual command line environment on the host that everybody is
+ familiar with.
+ 
+@@ -58,7 +47,7 @@ familiar with.
+ 
+ See our guides on
+ [installing & getting started](https://containertoolbx.org/install/) with
+-Toolbx and [Linux distro support](https://containertoolbx.org/distros/).
++toolbox and [Linux distro support](https://containertoolbx.org/distros/).
+ 
+ 
+ ##
+diff --git a/doc/toolbox-create.1.md b/doc/toolbox-create.1.md
+index 008a373..2b61f53 100644
+--- a/doc/toolbox-create.1.md
++++ b/doc/toolbox-create.1.md
+@@ -1,7 +1,7 @@
+ % toolbox-create 1
+ 
+ ## NAME
+-toolbox\-create - Create a new Toolbx container
++toolbox\-create - Create a new toolbox container
+ 
+ ## SYNOPSIS
+ **toolbox create** [*--authfile FILE*]
+@@ -12,10 +12,10 @@ toolbox\-create - Create a new Toolbx container
+ 
+ ## DESCRIPTION
+ 
+-Creates a new Toolbx container. You can then use the `toolbox enter` command to
++Creates a new toolbox container. You can then use the `toolbox enter` command to
+ interact with the container at any point.
+ 
+-A Toolbx container is an OCI container created from an OCI image. On Fedora,
++A toolbox container is an OCI container created from an OCI image. On Fedora,
+ the default image is known as `fedora-toolbox:N`, where N is the release of the
+ host. If the image is not present locally, then it is pulled from a well-known
+ registry like `registry.fedoraproject.org`. Other images may be used on other
+@@ -25,34 +25,34 @@ will be used.
+ The container is created with `podman create`, and its entry point is set to
+ `toolbox init-container`.
+ 
+-By default, a Toolbx container is named after its corresponding image. If the
++By default, a toolbox container is named after its corresponding image. If the
+ image had a tag, then the tag is included in the name of the container, but
+ it's separated by a hyphen, not a colon. A different name can be assigned by
+ using the CONTAINER argument.
+ 
+ ### Container Configuration
+ 
+-Toolbx environments have seamless access to the user’s home directory, the
++Toolbox environments have seamless access to the user’s home directory, the
+ Wayland and X11 sockets, networking (including Avahi and CA certificates),
+ removable devices (like USB sticks), systemd journal, SSH agent, D-Bus,
+ ulimits, `/dev` and the udev database, etc. The host file system can be
+ accessed at `/run/host`.
+ 
+-Note that Toolbx makes no promise about security beyond what’s already
++Note that toolbox makes no promise about security beyond what’s already
+ available in the usual command line environment on the host that everybody is
+ familiar with.
+ 
+ The user ID and account details from the host operating system are propagated
+-into the Toolbx containers, SELinux label separation is disabled, and the
++into the toolbox containers, SELinux label separation is disabled, and the
+ containers have access to the host’s Kerberos credentials cache if it’s
+ configured to use KCM caches. Crucial configuration files, such as
+ `/etc/host.conf`, `/etc/hosts`, `/etc/localtime`, `/etc/machine-id`,
+ `/etc/resolv.conf` and `/etc/timezone`, inside the containers are kept
+ synchronized with the host.
+ 
+-Toolbx containers can be identified by the `com.github.containers.toolbox`
++Toolbox containers can be identified by the `com.github.containers.toolbox`
+ label with various Podman commands (like `podman inspect`) or by the presence
+-of the `/run/.toolbxenv` file. The `/run/.containerenv` file contains some
++of the `/run/.toolboxenv` file. The `/run/.containerenv` file contains some
+ metadata about the containers.
+ 
+ The entry point of the containers is the `toolbox init-container` command.
+@@ -62,17 +62,17 @@ OCI containers.
+ 
+ ### Entry Point
+ 
+-A key feature of Toolbx containers is their entry point, the `toolbox
++A key feature of toolbox containers is their entry point, the `toolbox
+ init-container` command.
+ 
+ OCI containers are inherently immutable. Configuration options passed through
+ `podman create` are baked into the definition of the OCI container, and can't
+ be changed later. This means that changes and improvements made in newer
+-versions of Toolbx can't be applied to pre-existing Toolbx containers created
+-by older versions of Toolbx. This is avoided by using the entry point to
++versions of toolbox can't be applied to pre-existing toolbox containers created
++by older versions of toolbox. This is avoided by using the entry point to
+ configure the container at runtime.
+ 
+-The entry point of a Toolbx container customizes the container to fit the
++The entry point of a toolbox container customizes the container to fit the
+ current user by ensuring that it has a user that matches the one on the host,
+ grants it `sudo` and `root` access, and crucial configuration files (see above)
+ inside the container are kept synchronized with the host.
+@@ -101,13 +101,13 @@ its format is specified in `containers-auth.json(5)`.
+ 
+ **--distro** DISTRO, **-d** DISTRO
+ 
+-Create a Toolbx container for a different operating system DISTRO than the
++Create a toolbox container for a different operating system DISTRO than the
+ host. Cannot be used with `--image`. Has to be coupled with `--release` unless
+ the selected DISTRO matches the host.
+ 
+ **--image** NAME, **-i** NAME
+ 
+-Change the NAME of the image used to create the Toolbx container. This is
++Change the NAME of the image used to create the toolbox container. This is
+ useful for creating containers from custom-built images. Cannot be used with
+ `--distro` and `--release`.
+ 
+@@ -117,30 +117,30 @@ remote registry.
+ 
+ **--release** RELEASE, **-r** RELEASE
+ 
+-Create a Toolbx container for a different operating system RELEASE than the
++Create a toolbox container for a different operating system RELEASE than the
+ host. Cannot be used with `--image`.
+ 
+ ## EXAMPLES
+ 
+-### Create the default Toolbx container matching the host OS
++### Create the default toolbox container matching the host OS
+ 
+ ```
+ $ toolbox create
+ ```
+ 
+-### Create the default Toolbx container for Fedora 45
++### Create the default toolbox container for Fedora 45
+ 
+ ```
+ $ toolbox create --distro fedora --release f45
+ ```
+ 
+-### Create a custom Toolbx container from a custom image
++### Create a custom toolbox container from a custom image
+ 
+ ```
+ $ toolbox create --image bar foo
+ ```
+ 
+-### Create a custom Toolbx container from a custom image that's private
++### Create a custom toolbox container from a custom image that's private
+ 
+ ```
+ $ toolbox create --authfile ~/auth.json --image registry.example.com/bar
+diff --git a/doc/toolbox-enter.1.md b/doc/toolbox-enter.1.md
+index b9da315..0e40fc9 100644
+--- a/doc/toolbox-enter.1.md
++++ b/doc/toolbox-enter.1.md
+@@ -1,7 +1,7 @@
+ % toolbox-enter 1
+ 
+ ## NAME
+-toolbox\-enter - Enter a Toolbx container for interactive use
++toolbox\-enter - Enter a toolbox container for interactive use
+ 
+ ## SYNOPSIS
+ **toolbox enter** [*--distro DISTRO* | *-d DISTRO*]
+@@ -10,19 +10,19 @@ toolbox\-enter - Enter a Toolbx container for interactive use
+ 
+ ## DESCRIPTION
+ 
+-Spawns an interactive shell inside a Toolbx container that was created using
++Spawns an interactive shell inside a toolbox container that was created using
+ the `toolbox create` command. It tries to spawn the user's login shell, but if
+ it's not available inside the container then it falls back to `/bin/bash`.
+ 
+ When invoked without any options, `toolbox enter` will try to enter the default
+-Toolbx container for the host, or if there's only one container available then
++toolbox container for the host, or if there's only one container available then
+ it will use it. On Fedora, the default container is known as
+ `fedora-toolbox-N`, where N is the release of the host. If there aren't any
+ containers, `toolbox enter` will offer to create the default one for you.
+ 
+ A specific container can be selected using the CONTAINER argument.
+ 
+-A Toolbx container is an OCI container. Therefore, `toolbox enter` is
++A toolbox container is an OCI container. Therefore, `toolbox enter` is
+ analogous to a `podman start` followed by a `podman exec`.
+ 
+ The container starts when its first session begins. It stops when its last
+@@ -39,29 +39,29 @@ The following options are understood:
+ 
+ **--distro** DISTRO, **-d** DISTRO
+ 
+-Enter a Toolbx container for a different operating system DISTRO than the host.
++Enter a toolbox container for a different operating system DISTRO than the host.
+ Has to be coupled with `--release` unless the selected DISTRO matches the host.
+ 
+ **--release** RELEASE, **-r** RELEASE
+ 
+-Enter a Toolbx container for a different operating system RELEASE than the
++Enter a toolbox container for a different operating system RELEASE than the
+ host.
+ 
+ ## EXAMPLES
+ 
+-### Enter the default Toolbx container matching the host OS
++### Enter the default toolbox container matching the host OS
+ 
+ ```
+ $ toolbox enter
+ ```
+ 
+-### Enter the default Toolbx container for Fedora 45
++### Enter the default toolbox container for Fedora 45
+ 
+ ```
+ $ toolbox enter --distro fedora --release f45
+ ```
+ 
+-### Enter a Toolbx container with a custom name
++### Enter a toolbox container with a custom name
+ 
+ ```
+ $ toolbox enter foo
+diff --git a/doc/toolbox-help.1.md b/doc/toolbox-help.1.md
+index e30ae8d..b6d60f2 100644
+--- a/doc/toolbox-help.1.md
++++ b/doc/toolbox-help.1.md
+@@ -1,7 +1,7 @@
+ % toolbox-help 1
+ 
+ ## NAME
+-toolbox\-help - Display help information about Toolbx
++toolbox\-help - Display help information about toolbox
+ 
+ ## SYNOPSIS
+ **toolbox help** [*COMMAND*]
+diff --git a/doc/toolbox-init-container.1.md b/doc/toolbox-init-container.1.md
+index 03bdd2f..539268b 100644
+--- a/doc/toolbox-init-container.1.md
++++ b/doc/toolbox-init-container.1.md
+@@ -16,21 +16,21 @@ toolbox\-init\-container - Initialize a running container
+ ## DESCRIPTION
+ 
+ Initializes a newly created container that's running. It is primarily meant to
+-be used as the entry point for all Toolbx containers, and must be run inside
++be used as the entry point for all toolbox containers, and must be run inside
+ the container that's to be initialized. It is not expected to be directly
+ invoked by humans, and cannot be used on the host.
+ 
+-A key feature of Toolbx containers is their entry point, the `toolbox
++A key feature of toolbox containers is their entry point, the `toolbox
+ init-container` command.
+ 
+ OCI containers are inherently immutable. Configuration options passed through
+ `podman create` are baked into the definition of the OCI container, and can't
+ be changed later. This means that changes and improvements made in newer
+-versions of Toolbx can't be applied to pre-existing Toolbx containers created
+-by older versions of Toolbx. This is avoided by using the entry point to
++versions of toolbox can't be applied to pre-existing toolbox containers created
++by older versions of toolbox. This is avoided by using the entry point to
+ configure the container at runtime.
+ 
+-The entry point of a Toolbx container customizes the container to fit the
++The entry point of a toolbox container customizes the container to fit the
+ current user by ensuring that it has a user that matches the one on the host,
+ and grants it `sudo` and `root` access.
+ 
+@@ -54,12 +54,12 @@ The following options are understood:
+ 
+ **--gid** GID
+ 
+-Pass GID as the user's numerical group ID from the host to the Toolbx
++Pass GID as the user's numerical group ID from the host to the toolbox
+ container.
+ 
+ **--home** HOME
+ 
+-Create a user inside the Toolbx container whose login directory is HOME. This
++Create a user inside the toolbox container whose login directory is HOME. This
+ option is required.
+ 
+ **--home-link**
+@@ -78,24 +78,24 @@ Make `/mnt` a symbolic link to `/var/mnt`.
+ 
+ Deprecated, does nothing.
+ 
+-Crucial configuration files inside the Toolbx container are always kept
++Crucial configuration files inside the toolbox container are always kept
+ synchronized with their counterparts on the host, and various subsets of the
+ host's file system hierarchy are always bind mounted to their corresponding
+-locations inside the Toolbx container.
++locations inside the toolbox container.
+ 
+ **--shell** SHELL
+ 
+-Create a user inside the Toolbx container whose login shell is SHELL. This
++Create a user inside the toolbox container whose login shell is SHELL. This
+ option is required.
+ 
+ **--uid** UID
+ 
+-Create a user inside the Toolbx container whose numerical user ID is UID. This
++Create a user inside the toolbox container whose numerical user ID is UID. This
+ option is required.
+ 
+ **--user** USER
+ 
+-Create a user inside the Toolbx container whose login name is LOGIN. This
++Create a user inside the toolbox container whose login name is LOGIN. This
+ option is required.
+ 
+ ## SEE ALSO
+diff --git a/doc/toolbox-list.1.md b/doc/toolbox-list.1.md
+index 4d7c7b3..493f4eb 100644
+--- a/doc/toolbox-list.1.md
++++ b/doc/toolbox-list.1.md
+@@ -1,14 +1,14 @@
+ % toolbox-list 1
+ 
+ ## NAME
+-toolbox\-list - List existing Toolbx containers and images
++toolbox\-list - List existing toolbox containers and images
+ 
+ ## SYNOPSIS
+ **toolbox list** [*--containers* | *-c*] [*--images* | *-i*]
+ 
+ ## DESCRIPTION
+ 
+-Lists existing Toolbx containers and images. These are OCI containers and
++Lists existing toolbox containers and images. These are OCI containers and
+ images, which can be managed directly with a tool like `podman`.
+ 
+ ## OPTIONS ##
+@@ -17,27 +17,27 @@ The following options are understood:
+ 
+ **--containers, -c**
+ 
+-List only Toolbx containers, not images.
++List only toolbox containers, not images.
+ 
+ **--images, -i**
+ 
+-List only Toolbx images, not containers.
++List only toolbox images, not containers.
+ 
+ ## EXAMPLES
+ 
+-### List all existing Toolbx containers and images
++### List all existing toolbox containers and images
+ 
+ ```
+ $ toolbox list
+ ```
+ 
+-### List existing Toolbx containers only
++### List existing toolbox containers only
+ 
+ ```
+ $ toolbox list --containers
+ ```
+ 
+-### List existing Toolbx images only
++### List existing toolbox images only
+ 
+ ```
+ $ toolbox list --images
+diff --git a/doc/toolbox-rm.1.md b/doc/toolbox-rm.1.md
+index 3add868..f399429 100644
+--- a/doc/toolbox-rm.1.md
++++ b/doc/toolbox-rm.1.md
+@@ -1,17 +1,17 @@
+ % toolbox-rm 1
+ 
+ ## NAME
+-toolbox\-rm - Remove one or more Toolbx containers
++toolbox\-rm - Remove one or more toolbox containers
+ 
+ ## SYNOPSIS
+ **toolbox rm** [*--all* | *-a*] [*--force* | *-f*] [*CONTAINER*...]
+ 
+ ## DESCRIPTION
+ 
+-Removes one or more Toolbx containers from the host. The container should have
++Removes one or more toolbox containers from the host. The container should have
+ been created using the `toolbox create` command.
+ 
+-A Toolbx container is an OCI container. Therefore, `toolbox rm` can be used
++A toolbox container is an OCI container. Therefore, `toolbox rm` can be used
+ interchangeably with `podman rm`.
+ 
+ ## OPTIONS ##
+@@ -20,12 +20,12 @@ The following options are understood:
+ 
+ **--all, -a**
+ 
+-Remove all Toolbx containers. It can be used in conjunction with `--force` as
++Remove all toolbox containers. It can be used in conjunction with `--force` as
+ well.
+ 
+ **--force, -f**
+ 
+-Force the removal of running and paused Toolbx containers.
++Force the removal of running and paused toolbox containers.
+ 
+ ## EXIT STATUS
+ 
+@@ -35,19 +35,19 @@ Force the removal of running and paused Toolbx containers.
+ 
+ ## EXAMPLES
+ 
+-### Remove a Toolbx container named `fedora-toolbox-gegl:45`
++### Remove a toolbox container named `fedora-toolbox-gegl:45`
+ 
+ ```
+ $ toolbox rm fedora-toolbox-gegl:45
+ ```
+ 
+-### Remove all Toolbx containers, but not those that are running or paused
++### Remove all toolbox containers, but not those that are running or paused
+ 
+ ```
+ $ toolbox rm --all
+ ```
+ 
+-### Remove all Toolbx containers, including ones that are running or paused
++### Remove all toolbox containers, including ones that are running or paused
+ 
+ ```
+ $ toolbox rm --all --force
+diff --git a/doc/toolbox-rmi.1.md b/doc/toolbox-rmi.1.md
+index 95ad94a..bb33064 100644
+--- a/doc/toolbox-rmi.1.md
++++ b/doc/toolbox-rmi.1.md
+@@ -1,17 +1,17 @@
+ % toolbox-rmi 1
+ 
+ ## NAME
+-toolbox\-rmi - Remove one or more Toolbx images
++toolbox\-rmi - Remove one or more toolbox images
+ 
+ ## SYNOPSIS
+ **toolbox rmi** [*--all* | *-a*] [*--force* | *-f*] [*IMAGE*...]
+ 
+ ## DESCRIPTION
+ 
+-Removes one or more Toolbx images from the host. The image should have been
++Removes one or more toolbox images from the host. The image should have been
+ created using the `toolbox create` command.
+ 
+-A Toolbx image is an OCI image. Therefore, `toolbox rmi` can be used
++A toolbox image is an OCI image. Therefore, `toolbox rmi` can be used
+ interchangeably with `podman rmi`.
+ 
+ ## OPTIONS ##
+@@ -20,11 +20,11 @@ The following options are understood:
+ 
+ **--all, -a**
+ 
+-Remove all Toolbx images. It can be used in conjunction with `--force` as well.
++Remove all toolbox images. It can be used in conjunction with `--force` as well.
+ 
+ **--force, -f**
+ 
+-Force the removal of Toolbx images that are used by Toolbx containers. The
++Force the removal of toolbox images that are used by toolbox containers. The
+ dependent containers will be removed as well.
+ 
+ ## EXIT STATUS
+@@ -35,19 +35,19 @@ dependent containers will be removed as well.
+ 
+ ## EXAMPLES
+ 
+-### Remove a Toolbx image named `localhost/fedora-toolbox-gegl:45`
++### Remove a toolbox image named `localhost/fedora-toolbox-gegl:45`
+ 
+ ```
+ $ toolbox rmi localhost/fedora-toolbox-gegl:45
+ ```
+ 
+-### Remove all Toolbx images, but not those that are used by containers
++### Remove all toolbox images, but not those that are used by containers
+ 
+ ```
+ $ toolbox rmi --all
+ ```
+ 
+-### Remove all Toolbx images and their dependent containers
++### Remove all toolbox images and their dependent containers
+ 
+ ```
+ $ toolbox rmi --all --force
+diff --git a/doc/toolbox-run.1.md b/doc/toolbox-run.1.md
+index 73a18b7..72a5a3d 100644
+--- a/doc/toolbox-run.1.md
++++ b/doc/toolbox-run.1.md
+@@ -1,7 +1,7 @@
+ % toolbox-run 1
+ 
+ ## NAME
+-toolbox\-run - Run a command in an existing Toolbx container
++toolbox\-run - Run a command in an existing toolbox container
+ 
+ ## SYNOPSIS
+ **toolbox run** [*--container NAME* | *-c NAME*]
+@@ -12,14 +12,14 @@ toolbox\-run - Run a command in an existing Toolbx container
+ 
+ ## DESCRIPTION
+ 
+-Runs a command inside an existing Toolbx container. The container should have
++Runs a command inside an existing toolbox container. The container should have
+ been created using the `toolbox create` command.
+ 
+ On Fedora, the default container is known as `fedora-toolbox-N`, where N is
+ the release of the host. A specific container can be selected using the
+ `--container` option.
+ 
+-A Toolbx container is an OCI container. Therefore, `toolbox run` is analogous
++A toolbox container is an OCI container. Therefore, `toolbox run` is analogous
+ to a `podman start` followed by a `podman exec`.
+ 
+ The container starts when its first session begins. It stops when its last
+@@ -35,13 +35,13 @@ The following options are understood:
+ 
+ **--container** NAME, **-c** NAME
+ 
+-Run command inside a Toolbx container with the given NAME. This is useful when
+-there are multiple Toolbx containers created from the same image, or entirely
++Run command inside a toolbox container with the given NAME. This is useful when
++there are multiple toolbox containers created from the same image, or entirely
+ customized containers created from custom-built images.
+ 
+ **--distro** DISTRO, **-d** DISTRO
+ 
+-Run command inside a Toolbx container for a different operating system DISTRO
++Run command inside a toolbox container for a different operating system DISTRO
+ than the host. Has to be coupled with `--release` unless the selected DISTRO
+ matches the host system.
+ 
+@@ -52,7 +52,7 @@ The total number of file descriptors will be 3+N.
+ 
+ **--release** RELEASE, **-r** RELEASE
+ 
+-Run command inside a Toolbx container for a different operating system RELEASE
++Run command inside a toolbox container for a different operating system RELEASE
+ than the host.
+ 
+ ## EXIT STATUS
+@@ -60,7 +60,7 @@ than the host.
+ The exit code gives information about why the command within the container
+ failed to run or why it exited.
+ 
+-**1** There was an internal error in Toolbx
++**1** There was an internal error in toolbox
+ 
+ **125** There was an internal error in Podman
+ 
+@@ -92,19 +92,19 @@ $ toolbox run false; echo $?
+ 
+ ## EXAMPLES
+ 
+-### Run ls inside the default Toolbx container matching the host OS
++### Run ls inside the default toolbox container matching the host OS
+ 
+ ```
+ $ toolbox run ls -la
+ ```
+ 
+-### Run emacs inside the default Toolbx container for Fedora 45
++### Run emacs inside the default toolbox container for Fedora 45
+ 
+ ```
+ $ toolbox run --distro fedora --release f45 emacs
+ ```
+ 
+-### Run uptime inside a Toolbx container with a custom name
++### Run uptime inside a toolbox container with a custom name
+ 
+ ```
+ $ toolbox run --container foo uptime
+diff --git a/doc/toolbox.1.md b/doc/toolbox.1.md
+index f3e3eb6..577f85f 100644
+--- a/doc/toolbox.1.md
++++ b/doc/toolbox.1.md
+@@ -13,12 +13,12 @@ toolbox - Tool for interactive command line environments on Linux
+ 
+ ## DESCRIPTION
+ 
+-Toolbx is a tool for Linux, which allows the use of interactive command line
++Toolbox is a tool for Linux, which allows the use of interactive command line
+ environments for software development and troubleshooting the host operating
+ system, without having to install software on the host. It is built on top of
+ Podman and other standard container technologies from OCI.
+ 
+-Toolbx environments have seamless access to the user’s home directory, the
++Toolbox environments have seamless access to the user’s home directory, the
+ Wayland and X11 sockets, networking (including Avahi and CA certificates),
+ removable devices (like USB sticks), systemd journal, SSH agent, D-Bus,
+ ulimits, `/dev` and the udev database, etc. The host file system can be
+@@ -31,7 +31,7 @@ containers — they mostly don't even have package managers like DNF or YUM.
+ This makes it difficult to set up a development environment or troubleshoot
+ the operating system in the usual way.
+ 
+-Toolbx solves this problem by providing a fully mutable container within which
++Toolbox solves this problem by providing a fully mutable container within which
+ one can install their favorite development and troubleshooting tools, editors
+ and SDKs. For example, it's possible to do `yum install ansible` without
+ affecting the base operating system.
+@@ -40,17 +40,17 @@ However, this tool doesn't *require* using an OSTree based system. It works
+ equally well on Fedora Workstation and Server, and that's a useful way to
+ incrementally adopt containerization.
+ 
+-The Toolbx environment is based on an OCI image. On Fedora this is the
+-`fedora-toolbox` image. This image is used to create a Toolbx container that
++The toolbox environment is based on an OCI image. On Fedora this is the
++`fedora-toolbox` image. This image is used to create a toolbox container that
+ offers the interactive command line environment.
+ 
+-Note that Toolbx makes no promise about security beyond what’s already
++Note that toolbox makes no promise about security beyond what’s already
+ available in the usual command line environment on the host that everybody is
+ familiar with.
+ 
+ ## Supported operating system distributions
+ 
+-By default, Toolbx tries to use an image matching the host operating system
++By default, toolbox tries to use an image matching the host operating system
+ distribution for creating containers. If the host is not supported, then it
+ falls back to a Fedora image. Supported host operating systems are:
+ 
+@@ -76,7 +76,7 @@ ubuntu |\<YY\>.\<MM\> eg., 22.04
+ 
+ ## USAGE
+ 
+-### Create a Toolbx container:
++### Create a toolbox container:
+ 
+ ```
+ [user@hostname ~]$ toolbox create
+@@ -87,14 +87,14 @@ Enter with: toolbox enter
+ [user@hostname ~]$
+ ```
+ 
+-### Enter the Toolbx container:
++### Enter the toolbox container:
+ 
+ ```
+ [user@hostname ~]$ toolbox enter
+ ⬢[user@toolbox ~]$
+ ```
+ 
+-### Remove the Toolbx container:
++### Remove the toolbox container:
+ 
+ ```
+ [user@hostname ~]$ toolbox rm fedora-toolbox-45
+@@ -129,19 +129,19 @@ Same as `--log-level=debug`. Use `-vv` to include `--log-podman`.
+ 
+ ## COMMANDS
+ 
+-Commands for working with Toolbx containers and images:
++Commands for working with toolbox containers and images:
+ 
+ **toolbox-create(1)**
+ 
+-Create a new Toolbx container.
++Create a new toolbox container.
+ 
+ **toolbox-enter(1)**
+ 
+-Enter a Toolbx container for interactive use.
++Enter a toolbox container for interactive use.
+ 
+ **toolbox-help(1)**
+ 
+-Display help information about Toolbx.
++Display help information about toolbox.
+ 
+ **toolbox-init-container(1)**
+ 
+@@ -149,25 +149,25 @@ Initialize a running container.
+ 
+ **toolbox-list(1)**
+ 
+-List existing Toolbx containers and images.
++List existing toolbox containers and images.
+ 
+ **toolbox-rm(1)**
+ 
+-Remove one or more Toolbx containers.
++Remove one or more toolbox containers.
+ 
+ **toolbox-rmi(1)**
+ 
+-Remove one or more Toolbx images.
++Remove one or more toolbox images.
+ 
+ **toolbox-run(1)**
+ 
+-Run a command in an existing Toolbx container.
++Run a command in an existing toolbox container.
+ 
+ ## FILES ##
+ 
+ **toolbox.conf(5)**
+ 
+-Toolbx configuration file.
++Toolbox configuration file.
+ 
+ ## SEE ALSO
+ 
+diff --git a/doc/toolbox.conf.5.md b/doc/toolbox.conf.5.md
+index 4ff3512..b7f6c51 100644
+--- a/doc/toolbox.conf.5.md
++++ b/doc/toolbox.conf.5.md
+@@ -1,7 +1,7 @@
+ % toolbox.conf 5
+ 
+ ## NAME
+-toolbox.conf - Toolbx configuration file
++toolbox.conf - toolbox configuration file
+ 
+ ## DESCRIPTION
+ 
+@@ -13,12 +13,12 @@ Currently, the only supported section is *general*.
+ 
+ **distro** = "DISTRO"
+ 
+-Create a Toolbx container for a different operating system DISTRO than the
++Create a toolbox container for a different operating system DISTRO than the
+ host. Cannot be used with `image`.
+ 
+ **image** = "NAME"
+ 
+-Change the NAME of the image used to create the Toolbx container. This is
++Change the NAME of the image used to create the toolbox container. This is
+ useful for creating containers from custom-built images. Cannot be used with
+ `distro` and `release`.
+ 
+@@ -28,7 +28,7 @@ remote registry.
+ 
+ **release** = "RELEASE"
+ 
+-Create a Toolbx container for a different operating system RELEASE than the
++Create a toolbox container for a different operating system RELEASE than the
+ host. Cannot be used with `image`.
+ 
+ ## FILES
+diff --git a/profile.d/toolbox.sh b/profile.d/toolbox.sh
+index 020d6e8..4697194 100644
+--- a/profile.d/toolbox.sh
++++ b/profile.d/toolbox.sh
+@@ -33,7 +33,7 @@ if [ -f /run/ostree-booted ] \
+     echo "Welcome to ${PRETTY_NAME:-Linux}."
+     echo ""
+     echo "This terminal is running on the host system. You may want to try"
+-    echo "out the Toolbx for a directly mutable environment that allows "
++    echo "out the toolbox for a directly mutable environment that allows "
+     echo "package installation with DNF."
+     echo ""
+     printf "For more information, see the "
+@@ -47,13 +47,13 @@ if [ -f /run/ostree-booted ] \
+ fi
+ 
+ if [ -f /run/.containerenv ] \
+-   && [ -f /run/.toolbxenv ]; then
++   && [ -f /run/.toolboxenv ]; then
+     [ "${BASH_VERSION:-}" != "" ] && PS1=$(printf "\[\033[35m\]⬢ \[\033[0m\]%s" "[\u@\h \W]\\$ ")
+     [ "${ZSH_VERSION:-}" != "" ] && PS1=$(printf "\033[35m⬢ \033[0m%s" "[%n@%m]%~%# ")
+ 
+     if ! [ -f "$toolbox_welcome_stub" ]; then
+         echo ""
+-        echo "Welcome to the Toolbx; a container where you can install and run"
++        echo "Welcome to the toolbox; a container where you can install and run"
+         echo "all your tools."
+         echo ""
+ 
+diff --git a/src/cmd/create.go b/src/cmd/create.go
+index 6a306eb..c2c06e8 100644
+--- a/src/cmd/create.go
++++ b/src/cmd/create.go
+@@ -68,7 +68,7 @@ var (
+ 
+ var createCmd = &cobra.Command{
+ 	Use:               "create",
+-	Short:             "Create a new Toolbx container",
++	Short:             "Create a new toolbox container",
+ 	RunE:              create,
+ 	ValidArgsFunction: completionEmpty,
+ }
+@@ -85,25 +85,25 @@ func init() {
+ 		"container",
+ 		"c",
+ 		"",
+-		"Assign a different name to the Toolbx container")
++		"Assign a different name to the toolbox container")
+ 
+ 	flags.StringVarP(&createFlags.distro,
+ 		"distro",
+ 		"d",
+ 		"",
+-		"Create a Toolbx container for a different operating system distribution than the host")
++		"Create a toolbox container for a different operating system distribution than the host")
+ 
+ 	flags.StringVarP(&createFlags.image,
+ 		"image",
+ 		"i",
+ 		"",
+-		"Change the name of the base image used to create the Toolbx container")
++		"Change the name of the base image used to create the toolbox container")
+ 
+ 	flags.StringVarP(&createFlags.release,
+ 		"release",
+ 		"r",
+ 		"",
+-		"Create a Toolbx container for a different operating system release than the host")
++		"Create a toolbox container for a different operating system release than the host")
+ 
+ 	createCmd.SetHelpFunc(createHelp)
+ 
+@@ -123,7 +123,7 @@ func init() {
+ func create(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -442,7 +442,7 @@ func createContainer(container, image, release, authFile string, showCommandToEn
+ 	createArgs = append(createArgs, xdgRuntimeDirEnv...)
+ 
+ 	createArgs = append(createArgs, []string{
+-		"--hostname", "toolbx",
++		"--hostname", "toolbox",
+ 		"--ipc", "host",
+ 		"--label", "com.github.containers.toolbox=true",
+ 	}...)
+@@ -514,7 +514,7 @@ func createContainer(container, image, release, authFile string, showCommandToEn
+ func createHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+@@ -752,7 +752,7 @@ func pullImage(image, release, authFile string) (bool, error) {
+ 	if promptForDownload {
+ 		if !term.IsTerminal(os.Stdin) || !term.IsTerminal(os.Stdout) {
+ 			var builder strings.Builder
+-			fmt.Fprintf(&builder, "image required to create Toolbx container.\n")
++			fmt.Fprintf(&builder, "image required to create toolbox container.\n")
+ 			fmt.Fprintf(&builder, "Use option '--assumeyes' to download the image.\n")
+ 			fmt.Fprintf(&builder, "Run '%s --help' for usage.", executableBase)
+ 
+@@ -984,7 +984,7 @@ func showPromptForDownloadSecond(imageFull string, errFirst *promptForDownloadEr
+ }
+ 
+ func showPromptForDownload(imageFull string) bool {
+-	fmt.Println("Image required to create Toolbx container.")
++	fmt.Println("Image required to create toolbox container.")
+ 
+ 	shouldPullImage, err := showPromptForDownloadFirst(imageFull)
+ 	if err == nil {
+diff --git a/src/cmd/enter.go b/src/cmd/enter.go
+index fee9d00..cd5e927 100644
+--- a/src/cmd/enter.go
++++ b/src/cmd/enter.go
+@@ -35,7 +35,7 @@ var (
+ 
+ var enterCmd = &cobra.Command{
+ 	Use:               "enter",
+-	Short:             "Enter a Toolbx container for interactive use",
++	Short:             "Enter a toolbox container for interactive use",
+ 	RunE:              enter,
+ 	ValidArgsFunction: completionContainerNamesFiltered,
+ }
+@@ -47,19 +47,19 @@ func init() {
+ 		"container",
+ 		"c",
+ 		"",
+-		"Enter a Toolbx container with the given name")
++		"Enter a toolbox container with the given name")
+ 
+ 	flags.StringVarP(&enterFlags.distro,
+ 		"distro",
+ 		"d",
+ 		"",
+-		"Enter a Toolbx container for a different operating system distribution than the host")
++		"Enter a toolbox container for a different operating system distribution than the host")
+ 
+ 	flags.StringVarP(&enterFlags.release,
+ 		"release",
+ 		"r",
+ 		"",
+-		"Enter a Toolbx container for a different operating system release than the host")
++		"Enter a toolbox container for a different operating system release than the host")
+ 
+ 	if err := enterCmd.RegisterFlagCompletionFunc("container", completionContainerNames); err != nil {
+ 		panicMsg := fmt.Sprintf("failed to register flag completion function: %v", err)
+@@ -77,7 +77,7 @@ func init() {
+ func enter(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -135,7 +135,7 @@ func enter(cmd *cobra.Command, args []string) error {
+ func enterHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+diff --git a/src/cmd/help.go b/src/cmd/help.go
+index bd1830d..d13d0c0 100644
+--- a/src/cmd/help.go
++++ b/src/cmd/help.go
+@@ -27,7 +27,7 @@ import (
+ 
+ var helpCmd = &cobra.Command{
+ 	Use:               "help",
+-	Short:             "Display help information about Toolbx",
++	Short:             "Display help information about toolbox",
+ 	RunE:              help,
+ 	ValidArgsFunction: completionCommands,
+ }
+@@ -40,7 +40,7 @@ func init() {
+ func help(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -57,7 +57,7 @@ func help(cmd *cobra.Command, args []string) error {
+ func helpHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+diff --git a/src/cmd/initContainer.go b/src/cmd/initContainer.go
+index b3a7bd9..be7db6c 100644
+--- a/src/cmd/initContainer.go
++++ b/src/cmd/initContainer.go
+@@ -88,12 +88,12 @@ func init() {
+ 	flags.IntVar(&initContainerFlags.gid,
+ 		"gid",
+ 		0,
+-		"Create a user inside the Toolbx container whose numerical group ID is GID")
++		"Create a user inside the toolbox container whose numerical group ID is GID")
+ 
+ 	flags.StringVar(&initContainerFlags.home,
+ 		"home",
+ 		"",
+-		"Create a user inside the Toolbx container whose login directory is HOME")
++		"Create a user inside the toolbox container whose login directory is HOME")
+ 	if err := initContainerCmd.MarkFlagRequired("home"); err != nil {
+ 		panic("Could not mark flag --home as required")
+ 	}
+@@ -122,7 +122,7 @@ func init() {
+ 	flags.StringVar(&initContainerFlags.shell,
+ 		"shell",
+ 		"",
+-		"Create a user inside the Toolbx container whose login shell is SHELL")
++		"Create a user inside the toolbox container whose login shell is SHELL")
+ 	if err := initContainerCmd.MarkFlagRequired("shell"); err != nil {
+ 		panic("Could not mark flag --shell as required")
+ 	}
+@@ -130,7 +130,7 @@ func init() {
+ 	flags.IntVar(&initContainerFlags.uid,
+ 		"uid",
+ 		0,
+-		"Create a user inside the Toolbx container whose numerical user ID is UID")
++		"Create a user inside the toolbox container whose numerical user ID is UID")
+ 	if err := initContainerCmd.MarkFlagRequired("uid"); err != nil {
+ 		panic("Could not mark flag --uid as required")
+ 	}
+@@ -138,7 +138,7 @@ func init() {
+ 	flags.StringVar(&initContainerFlags.user,
+ 		"user",
+ 		"",
+-		"Create a user inside the Toolbx container whose login name is USER")
++		"Create a user inside the toolbox container whose login name is USER")
+ 	if err := initContainerCmd.MarkFlagRequired("user"); err != nil {
+ 		panic("Could not mark flag --user as required")
+ 	}
+@@ -396,7 +396,7 @@ func initContainer(cmd *cobra.Command, args []string) error {
+ func initContainerHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+@@ -566,7 +566,7 @@ func configureKerberos() error {
+ 	}
+ 
+ 	var builder strings.Builder
+-	builder.WriteString("# Written by Toolbx\n")
++	builder.WriteString("# Written by toolbox\n")
+ 	builder.WriteString("# https://containertoolbx.org/\n")
+ 	builder.WriteString("#\n")
+ 	builder.WriteString("# # To disable the KCM credential cache, comment out the following lines.\n")
+@@ -619,7 +619,7 @@ func configurePKCS11(targetUser *user.User) error {
+ 	}
+ 
+ 	var builder strings.Builder
+-	fmt.Fprintf(&builder, "# Written by Toolbx\n")
++	fmt.Fprintf(&builder, "# Written by toolbox\n")
+ 	fmt.Fprintf(&builder, "# https://containertoolbx.org/\n")
+ 	fmt.Fprintf(&builder, "\n")
+ 	fmt.Fprintf(&builder, "module: p11-kit-client.so\n")
+@@ -675,7 +675,7 @@ func configurePKCS11SSHD(serverSocket string) error {
+ 	sshdConfig := filepath.Join(sshdConfigD, "90-toolbx.conf")
+ 
+ 	var builder strings.Builder
+-	fmt.Fprintf(&builder, "# Written by Toolbx\n")
++	fmt.Fprintf(&builder, "# Written by toolbox\n")
+ 	fmt.Fprintf(&builder, "# https://containertoolbx.org/\n")
+ 	fmt.Fprintf(&builder, "\n")
+ 	fmt.Fprintf(&builder, "SetEnv P11_KIT_SERVER_ADDRESS=unix:path=%s\n", serverSocket)
+@@ -720,7 +720,7 @@ func configurePKCS11Su(serverSocket string) error {
+ 	var builder strings.Builder
+ 	fmt.Fprintf(&builder, "# shellcheck shell=sh\n")
+ 	fmt.Fprintf(&builder, "#\n")
+-	fmt.Fprintf(&builder, "# Written by Toolbx\n")
++	fmt.Fprintf(&builder, "# Written by toolbox\n")
+ 	fmt.Fprintf(&builder, "# https://containertoolbx.org/\n")
+ 	fmt.Fprintf(&builder, "\n")
+ 	fmt.Fprintf(&builder, "export P11_KIT_SERVER_ADDRESS=unix:path=%s\n", serverSocket)
+@@ -760,7 +760,7 @@ func configurePKCS11Sudo() error {
+ 	sudoers := filepath.Join(sudoersD, "90-toolbx-pkcs11")
+ 
+ 	var builder strings.Builder
+-	builder.WriteString("# Written by Toolbx\n")
++	builder.WriteString("# Written by toolbox\n")
+ 	builder.WriteString("# https://containertoolbx.org/\n")
+ 	builder.WriteString("\n")
+ 	builder.WriteString("Defaults env_keep += \"P11_KIT_SERVER_ADDRESS\"\n")
+@@ -783,7 +783,7 @@ func configureRPM() error {
+ 	logrus.Debug("Configuring RPM to ignore bind mounts")
+ 
+ 	var builder strings.Builder
+-	builder.WriteString("# Written by Toolbx\n")
++	builder.WriteString("# Written by toolbox\n")
+ 	builder.WriteString("# https://containertoolbx.org/\n")
+ 	builder.WriteString("\n")
+ 	builder.WriteString("%_netsharedpath /dev:/media:/mnt:/proc:/sys:/tmp:/var/lib/flatpak:/var/lib/libvirt\n")
+@@ -946,7 +946,7 @@ func ldConfig(configFileBase string, dirs []string) error {
+ 	if utils.PathExists("/etc/ld.so.conf.d") {
+ 		if len(dirs) > 0 {
+ 			var builder strings.Builder
+-			builder.WriteString("# Written by Toolbx\n")
++			builder.WriteString("# Written by toolbox\n")
+ 			builder.WriteString("# https://containertoolbx.org/\n")
+ 			builder.WriteString("\n")
+ 
+diff --git a/src/cmd/list.go b/src/cmd/list.go
+index b795fd4..cd09b0f 100644
+--- a/src/cmd/list.go
++++ b/src/cmd/list.go
+@@ -38,7 +38,7 @@ var (
+ 
+ var listCmd = &cobra.Command{
+ 	Use:               "list",
+-	Short:             "List existing Toolbx containers and images",
++	Short:             "List existing toolbox containers and images",
+ 	RunE:              list,
+ 	ValidArgsFunction: completionEmpty,
+ }
+@@ -50,13 +50,13 @@ func init() {
+ 		"containers",
+ 		"c",
+ 		false,
+-		"List only Toolbx containers, not images")
++		"List only toolbox containers, not images")
+ 
+ 	flags.BoolVarP(&listFlags.onlyImages,
+ 		"images",
+ 		"i",
+ 		false,
+-		"List only Toolbx images, not containers")
++		"List only toolbox images, not containers")
+ 
+ 	listCmd.SetHelpFunc(listHelp)
+ 	rootCmd.AddCommand(listCmd)
+@@ -65,7 +65,7 @@ func init() {
+ func list(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -112,7 +112,7 @@ func list(cmd *cobra.Command, args []string) error {
+ func listHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+diff --git a/src/cmd/name_test.go b/src/cmd/name_test.go
+new file mode 100644
+index 0000000..878a2fb
+--- /dev/null
++++ b/src/cmd/name_test.go
+@@ -0,0 +1,69 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"go/ast"
++	"go/parser"
++	"go/token"
++	"io/fs"
++	"os"
++	"path/filepath"
++	"regexp"
++	"strings"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++)
++
++// TestName checks that messages and manuals write the name as 'toolbox'. Lower case 'toolbx' can be part of a path or an
++// address, and isn't checked.
++func TestName(t *testing.T) {
++	oldName := regexp.MustCompile(`\bToolbx`)
++
++	err := filepath.WalkDir("..", func(path string, entry fs.DirEntry, err error) error {
++		if err != nil || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
++			return err
++		}
++
++		files := token.NewFileSet()
++		file, err := parser.ParseFile(files, path, nil, 0)
++		if err != nil {
++			return err
++		}
++
++		ast.Inspect(file, func(node ast.Node) bool {
++			if literal, ok := node.(*ast.BasicLit); ok && oldName.MatchString(literal.Value) {
++				t.Errorf("%s: %s", files.Position(literal.Pos()), literal.Value)
++			}
++			return true
++		})
++
++		return nil
++	})
++	assert.NoError(t, err)
++
++	manuals, err := filepath.Glob("../../doc/*.md")
++	assert.NoError(t, err)
++	assert.NotEmpty(t, manuals)
++
++	for _, path := range append(manuals, "../../profile.d/toolbox.sh") {
++		data, err := os.ReadFile(path)
++		assert.NoError(t, err)
++		assert.NotRegexp(t, oldName, string(data), path)
++	}
++}
+diff --git a/src/cmd/rm.go b/src/cmd/rm.go
+index 747e1fc..76ce69f 100644
+--- a/src/cmd/rm.go
++++ b/src/cmd/rm.go
+@@ -37,7 +37,7 @@ var (
+ 
+ var rmCmd = &cobra.Command{
+ 	Use:               "rm",
+-	Short:             "Remove one or more Toolbx containers",
++	Short:             "Remove one or more toolbox containers",
+ 	RunE:              rm,
+ 	ValidArgsFunction: completionContainerNamesFiltered,
+ }
+@@ -45,13 +45,13 @@ var rmCmd = &cobra.Command{
+ func init() {
+ 	flags := rmCmd.Flags()
+ 
+-	flags.BoolVarP(&rmFlags.deleteAll, "all", "a", false, "Remove all Toolbx containers")
++	flags.BoolVarP(&rmFlags.deleteAll, "all", "a", false, "Remove all toolbox containers")
+ 
+ 	flags.BoolVarP(&rmFlags.forceDelete,
+ 		"force",
+ 		"f",
+ 		false,
+-		"Force the removal of running and paused Toolbx containers")
++		"Force the removal of running and paused toolbox containers")
+ 
+ 	rmCmd.SetHelpFunc(rmHelp)
+ 	rootCmd.AddCommand(rmCmd)
+@@ -60,7 +60,7 @@ func init() {
+ func rm(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -106,7 +106,7 @@ func rm(cmd *cobra.Command, args []string) error {
+ 			}
+ 
+ 			if !containerObj.IsToolbx() {
+-				fmt.Fprintf(os.Stderr, "Error: %s is not a Toolbx container\n", container)
++				fmt.Fprintf(os.Stderr, "Error: %s is not a toolbox container\n", container)
+ 				failed = true
+ 				continue
+ 			}
+@@ -130,7 +130,7 @@ func rm(cmd *cobra.Command, args []string) error {
+ func rmHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+diff --git a/src/cmd/rmi.go b/src/cmd/rmi.go
+index 6d7a5a0..5500472 100644
+--- a/src/cmd/rmi.go
++++ b/src/cmd/rmi.go
+@@ -37,7 +37,7 @@ var (
+ 
+ var rmiCmd = &cobra.Command{
+ 	Use:               "rmi",
+-	Short:             "Remove one or more Toolbx images",
++	Short:             "Remove one or more toolbox images",
+ 	RunE:              rmi,
+ 	ValidArgsFunction: completionImageNamesFiltered,
+ }
+@@ -45,13 +45,13 @@ var rmiCmd = &cobra.Command{
+ func init() {
+ 	flags := rmiCmd.Flags()
+ 
+-	flags.BoolVarP(&rmiFlags.deleteAll, "all", "a", false, "Remove all Toolbx images")
++	flags.BoolVarP(&rmiFlags.deleteAll, "all", "a", false, "Remove all toolbox images")
+ 
+ 	flags.BoolVarP(&rmiFlags.forceDelete,
+ 		"force",
+ 		"f",
+ 		false,
+-		"Force the removal of Toolbx images that are used by Toolbx containers")
++		"Force the removal of toolbox images that are used by toolbox containers")
+ 
+ 	rmiCmd.SetHelpFunc(rmiHelp)
+ 	rootCmd.AddCommand(rmiCmd)
+@@ -60,7 +60,7 @@ func init() {
+ func rmi(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -115,7 +115,7 @@ func rmi(cmd *cobra.Command, args []string) error {
+ 			}
+ 
+ 			if !imageObj.IsToolbx() {
+-				fmt.Fprintf(os.Stderr, "Error: %s is not a Toolbx image\n", image)
++				fmt.Fprintf(os.Stderr, "Error: %s is not a toolbox image\n", image)
+ 				failed = true
+ 				continue
+ 			}
+@@ -139,7 +139,7 @@ func rmi(cmd *cobra.Command, args []string) error {
+ func rmiHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+diff --git a/src/cmd/root.go b/src/cmd/root.go
+index 1dcc586..8184e22 100644
+--- a/src/cmd/root.go
++++ b/src/cmd/root.go
+@@ -188,7 +188,7 @@ func preRun(cmd *cobra.Command, args []string) error {
+ func rootHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+@@ -240,7 +240,7 @@ func migrate(cmd *cobra.Command, args []string) error {
+ 
+ 	toolboxConfigDir := configDir + "/toolbox"
+ 	stampPath := toolboxConfigDir + "/podman-system-migrate"
+-	logrus.Debugf("Toolbx config directory is %s", toolboxConfigDir)
++	logrus.Debugf("Toolbox config directory is %s", toolboxConfigDir)
+ 
+ 	podmanVersion, err := podman.GetVersion()
+ 	if err != nil {
+diff --git a/src/cmd/rootMigrationPath.go b/src/cmd/rootMigrationPath.go
+index 33f9701..6151ce4 100644
+--- a/src/cmd/rootMigrationPath.go
++++ b/src/cmd/rootMigrationPath.go
+@@ -49,7 +49,7 @@ func rootRunImpl(cmd *cobra.Command, args []string) error {
+ 
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index 67d92be..9601898 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -65,7 +65,7 @@ var (
+ 
+ var runCmd = &cobra.Command{
+ 	Use:               "run",
+-	Short:             "Run a command in an existing Toolbx container",
++	Short:             "Run a command in an existing toolbox container",
+ 	RunE:              run,
+ 	ValidArgsFunction: completionEmpty,
+ }
+@@ -78,13 +78,13 @@ func init() {
+ 		"container",
+ 		"c",
+ 		"",
+-		"Run command inside a Toolbx container with the given name")
++		"Run command inside a toolbox container with the given name")
+ 
+ 	flags.StringVarP(&runFlags.distro,
+ 		"distro",
+ 		"d",
+ 		"",
+-		"Run command inside a Toolbx container for a different operating system distribution than the host")
++		"Run command inside a toolbox container for a different operating system distribution than the host")
+ 
+ 	flags.UintVar(&runFlags.preserveFDs,
+ 		"preserve-fds",
+@@ -95,7 +95,7 @@ func init() {
+ 		"release",
+ 		"r",
+ 		"",
+-		"Run command inside a Toolbx container for a different operating system release than the host")
++		"Run command inside a toolbox container for a different operating system release than the host")
+ 
+ 	runCmd.SetHelpFunc(runHelp)
+ 
+@@ -114,7 +114,7 @@ func init() {
+ func run(cmd *cobra.Command, args []string) error {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			return errors.New("this is not a Toolbx container")
++			return errors.New("this is not a toolbox container")
+ 		}
+ 
+ 		exitCode, err := utils.ForwardToHost()
+@@ -220,7 +220,7 @@ func runCommand(container string,
+ 			}
+ 
+ 			if promptForCreate {
+-				prompt := "No Toolbx containers found. Create now? [y/N]"
++				prompt := "No toolbox containers found. Create now? [y/N]"
+ 				shouldCreateContainer = askForConfirmation(prompt)
+ 			}
+ 
+@@ -240,12 +240,12 @@ func runCommand(container string,
+ 			containerObj := containers.Get()
+ 			container = containerObj.Name()
+ 			fmt.Fprintf(os.Stderr, "Entering container %s instead.\n", container)
+-			fmt.Fprintf(os.Stderr, "Use the 'create' command to create a different Toolbx.\n")
++			fmt.Fprintf(os.Stderr, "Use the 'create' command to create a different toolbox.\n")
+ 			fmt.Fprintf(os.Stderr, "Run '%s --help' for usage.\n", executableBase)
+ 		} else {
+ 			var builder strings.Builder
+ 			fmt.Fprintf(&builder, "container %s not found\n", container)
+-			fmt.Fprintf(&builder, "Use the '--container' option to select a Toolbx.\n")
++			fmt.Fprintf(&builder, "Use the '--container' option to select a toolbox.\n")
+ 			fmt.Fprintf(&builder, "Run '%s --help' for usage.", executableBase)
+ 
+ 			errMsg := builder.String()
+@@ -266,7 +266,7 @@ func runCommand(container string,
+ 	if entryPoint != "toolbox" {
+ 		var builder strings.Builder
+ 		fmt.Fprintf(&builder, "container %s is too old and no longer supported\n", container)
+-		fmt.Fprintf(&builder, "Recreate it with Toolbx version 0.0.97 or newer.")
++		fmt.Fprintf(&builder, "Recreate it with toolbox version 0.0.97 or newer.")
+ 
+ 		errMsg := builder.String()
+ 		return errors.New(errMsg)
+@@ -520,7 +520,7 @@ func runCommandWithFallbacks(session *session,
+ func runHelp(cmd *cobra.Command, args []string) {
+ 	if utils.IsInsideContainer() {
+ 		if !utils.IsInsideToolboxContainer() {
+-			fmt.Fprintf(os.Stderr, "Error: this is not a Toolbx container\n")
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
+ 			return
+ 		}
+ 
+@@ -558,7 +558,7 @@ func callFlatpakSessionHelper(container podman.Container) error {
+ 	}
+ 
+ 	fmt.Fprintf(os.Stderr, "Warning: container %s uses deprecated features\n", name)
+-	fmt.Fprintf(os.Stderr, "Consider recreating it with Toolbx version 0.0.97 or newer.\n")
++	fmt.Fprintf(os.Stderr, "Consider recreating it with toolbox version 0.0.97 or newer.\n")
+ 
+ 	if _, err := utils.CallFlatpakSessionHelper(); err != nil {
+ 		return err
+diff --git a/src/cmd/session.go b/src/cmd/session.go
+index 41606be..9469a8c 100644
+--- a/src/cmd/session.go
++++ b/src/cmd/session.go
+@@ -244,7 +244,7 @@ func getContainerCgroup(pid int, id string) string {
+ }
+ 
+ // isContainerIdle returns true if only the entry point and its children, such as updatedb(8), run in the container.
+-// Everything else there has another parent, because Toolbx containers share the process IDs of the host.
++// Everything else there has another parent, because toolbox containers share the process IDs of the host.
+ func isContainerIdle(entryPointPID int, id string) bool {
+ 	cgroup := getContainerCgroup(entryPointPID, id)
+ 	if cgroup == "" {
+diff --git a/src/cmd/utils.go b/src/cmd/utils.go
+index 2bb0978..6447f6e 100644
+--- a/src/cmd/utils.go
++++ b/src/cmd/utils.go
+@@ -264,7 +264,7 @@ func discardInputAsync(ctx context.Context) (<-chan int, <-chan error) {
+ func createErrorContainerNotFound(container string) error {
+ 	var builder strings.Builder
+ 	fmt.Fprintf(&builder, "container %s not found\n", container)
+-	fmt.Fprintf(&builder, "Use the 'create' command to create a Toolbx.\n")
++	fmt.Fprintf(&builder, "Use the 'create' command to create a toolbox.\n")
+ 	fmt.Fprintf(&builder, "Run '%s --help' for usage.", executableBase)
+ 
+ 	errMsg := builder.String()
+@@ -448,9 +448,9 @@ func getPodmanReason(stderr string) string {
+ 
+ func getUsageForCommonCommands() string {
+ 	var builder strings.Builder
+-	builder.WriteString("create    Create a new Toolbx container\n")
+-	builder.WriteString("enter     Enter an existing Toolbx container\n")
+-	builder.WriteString("list      List all existing Toolbx containers and images\n")
++	builder.WriteString("create    Create a new toolbox container\n")
++	builder.WriteString("enter     Enter an existing toolbox container\n")
++	builder.WriteString("list      List all existing toolbox containers and images\n")
+ 
+ 	usage := builder.String()
+ 	return usage
+diff --git a/src/meson.build b/src/meson.build
+index b48820d..ed34c87 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -13,6 +13,7 @@ sources = files(
+   'cmd/help.go',
+   'cmd/initContainer.go',
+   'cmd/list.go',
++  'cmd/name_test.go',
+   'cmd/rm.go',
+   'cmd/rm_test.go',
+   'cmd/rmi.go',
+diff --git a/src/pkg/podman/podman.go b/src/pkg/podman/podman.go
+index 0c271c7..0575537 100644
+--- a/src/pkg/podman/podman.go
++++ b/src/pkg/podman/podman.go
+@@ -78,7 +78,7 @@ func ContainerExists(container string) (bool, error) {
+ 	return true, nil
+ }
+ 
+-// GetContainers is a wrapper function around `podman ps --format json` command that returns all Toolbx containers
++// GetContainers is a wrapper function around `podman ps --format json` command that returns all toolbox containers
+ //
+ // Returned value is a slice of Containers.
+ //
+@@ -109,7 +109,7 @@ func GetContainers() (*Containers, error) {
+ 	return &Containers{toolbxContainers, 0}, nil
+ }
+ 
+-// GetImages is a wrapper function around `podman images --format json` command that returns all Toolbx images
++// GetImages is a wrapper function around `podman images --format json` command that returns all toolbox images
+ //
+ // Parameter fillNameWithID is a boolean that indicates if the image names should be filled with the ID, when there
+ // are no names.
+diff --git a/src/pkg/version/version.go b/src/pkg/version/version.go
+index 38d08da..beef6fa 100644
+--- a/src/pkg/version/version.go
++++ b/src/pkg/version/version.go
+@@ -21,7 +21,7 @@ var (
+ 	currentVersion string
+ )
+ 
+-// GetVersion returns string with the version of Toolbx
++// GetVersion returns string with the version of toolbox
+ func GetVersion() string {
+ 	return currentVersion
+ }
+diff --git a/test/system/002-help.bats b/test/system/002-help.bats
+index 0df1af0..dd0b630 100644
+--- a/test/system/002-help.bats
++++ b/test/system/002-help.bats
+@@ -40,9 +40,9 @@ teardown_file() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: missing command"
+-  assert_line --index 2 "create    Create a new Toolbx container"
+-  assert_line --index 3 "enter     Enter an existing Toolbx container"
+-  assert_line --index 4 "list      List all existing Toolbx containers and images"
++  assert_line --index 2 "create    Create a new toolbox container"
++  assert_line --index 3 "enter     Enter an existing toolbox container"
++  assert_line --index 4 "list      List all existing toolbox containers and images"
+   assert_line --index 6 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 7 ]
+ }
+@@ -72,9 +72,9 @@ teardown_file() {
+   assert_success
+   assert_line --index 0 "toolbox - Tool for interactive command line environments on Linux"
+   assert_line --index 2 "Common commands are:"
+-  assert_line --index 3 "create    Create a new Toolbx container"
+-  assert_line --index 4 "enter     Enter an existing Toolbx container"
+-  assert_line --index 5 "list      List all existing Toolbx containers and images"
++  assert_line --index 3 "create    Create a new toolbox container"
++  assert_line --index 4 "enter     Enter an existing toolbox container"
++  assert_line --index 5 "list      List all existing toolbox containers and images"
+   assert_line --index 7 "Go to https://containertoolbx.org/ for further information."
+   assert [ ${#lines[@]} -eq 8 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+@@ -105,9 +105,9 @@ teardown_file() {
+   assert_success
+   assert_line --index 0 "toolbox - Tool for interactive command line environments on Linux"
+   assert_line --index 2 "Common commands are:"
+-  assert_line --index 3 "create    Create a new Toolbx container"
+-  assert_line --index 4 "enter     Enter an existing Toolbx container"
+-  assert_line --index 5 "list      List all existing Toolbx containers and images"
++  assert_line --index 3 "create    Create a new toolbox container"
++  assert_line --index 4 "enter     Enter an existing toolbox container"
++  assert_line --index 5 "list      List all existing toolbox containers and images"
+   assert_line --index 7 "Go to https://containertoolbx.org/ for further information."
+   assert [ ${#lines[@]} -eq 8 ]
+ 
+diff --git a/test/system/101-create.bats b/test/system/101-create.bats
+index 63ceae9..c4c2871 100644
+--- a/test/system/101-create.bats
++++ b/test/system/101-create.bats
+@@ -149,7 +149,7 @@ teardown() {
+   assert_failure
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+-  assert_line --index 0 "Error: image required to create Toolbx container."
++  assert_line --index 0 "Error: image required to create toolbox container."
+   assert_line --index 1 "Use option '--assumeyes' to download the image."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 3 ]
+@@ -640,7 +640,7 @@ teardown() {
+   assert_failure
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+-  assert_line --index 0 "Error: image required to create Toolbx container."
++  assert_line --index 0 "Error: image required to create toolbox container."
+   assert_line --index 1 "Use option '--assumeyes' to download the image."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 3 ]
+diff --git a/test/system/104-run.bats b/test/system/104-run.bats
+index 3fae4d9..31be708 100644
+--- a/test/system/104-run.bats
++++ b/test/system/104-run.bats
+@@ -380,7 +380,7 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Warning: container $container uses deprecated features"
+-  assert_line --index 1 "Consider recreating it with Toolbx version 0.0.97 or newer."
++  assert_line --index 1 "Consider recreating it with toolbox version 0.0.97 or newer."
+   assert [ ${#stderr_lines[@]} -eq 2 ]
+ }
+ 
+@@ -394,7 +394,7 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: container $default_container_name not found"
+-  assert_line --index 1 "Use the 'create' command to create a Toolbx."
++  assert_line --index 1 "Use the 'create' command to create a toolbox."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 3 ]
+ }
+@@ -411,7 +411,7 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: container $default_container_name not found"
+-  assert_line --index 1 "Use the 'create' command to create a Toolbx."
++  assert_line --index 1 "Use the 'create' command to create a toolbox."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 3 ]
+ }
+@@ -425,7 +425,7 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: container wrong-container not found"
+-  assert_line --index 1 "Use the 'create' command to create a Toolbx."
++  assert_line --index 1 "Use the 'create' command to create a toolbox."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 3 ]
+ }
+@@ -960,6 +960,6 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: container $container is too old and no longer supported"
+-  assert_line --index 1 "Recreate it with Toolbx version 0.0.97 or newer."
++  assert_line --index 1 "Recreate it with toolbox version 0.0.97 or newer."
+   assert [ ${#stderr_lines[@]} -eq 2 ]
+ }
+diff --git a/test/system/105-enter.bats b/test/system/105-enter.bats
+index 7ab8e1a..8f70d53 100644
+--- a/test/system/105-enter.bats
++++ b/test/system/105-enter.bats
+@@ -34,7 +34,7 @@ teardown() {
+   run --keep-empty-lines "$TOOLBX" enter <<< "n"
+ 
+   assert_success
+-  assert_line --index 0 "No Toolbx containers found. Create now? [y/N] A container can be created later with the 'create' command."
++  assert_line --index 0 "No toolbox containers found. Create now? [y/N] A container can be created later with the 'create' command."
+   assert_line --index 1 "Run 'toolbox --help' for usage."
+ }
+ 
+@@ -49,7 +49,7 @@ teardown() {
+ 
+   assert_failure
+   assert_line --index 0 "Error: container $default_container_name not found"
+-  assert_line --index 1 "Use the '--container' option to select a Toolbx."
++  assert_line --index 1 "Use the '--container' option to select a toolbox."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+ }
+ 
+@@ -57,7 +57,7 @@ teardown() {
+   run --keep-empty-lines "$TOOLBX" enter wrong-container <<< "n"
+ 
+   assert_success
+-  assert_line --index 0 "No Toolbx containers found. Create now? [y/N] A container can be created later with the 'create' command."
++  assert_line --index 0 "No toolbox containers found. Create now? [y/N] A container can be created later with the 'create' command."
+   assert_line --index 1 "Run 'toolbox --help' for usage."
+ }
+ 
+@@ -68,7 +68,7 @@ teardown() {
+ 
+   assert_failure
+   assert_line --index 0 "Error: container wrong-container not found"
+-  assert_line --index 1 "Use the '--container' option to select a Toolbx."
++  assert_line --index 1 "Use the '--container' option to select a toolbox."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+ }
+ 
+diff --git a/test/system/220-environment-variables.bats b/test/system/220-environment-variables.bats
+index f8cc904..f0aa9f4 100644
+--- a/test/system/220-environment-variables.bats
++++ b/test/system/220-environment-variables.bats
+@@ -428,7 +428,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 --regexp "^(toolbx|$HOSTNAME)$"
++  assert_line --index 0 --regexp "^(toolbox|$HOSTNAME)$"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -439,7 +439,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro arch bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbx"
++  assert_line --index 0 "toolbox"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -461,7 +461,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro eln bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbx"
++  assert_line --index 0 "toolbox"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -472,7 +472,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro rhel --release 8.10 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbx"
++  assert_line --index 0 "toolbox"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -483,7 +483,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro ubuntu --release 16.04 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbx"
++  assert_line --index 0 "toolbox"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -494,7 +494,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro ubuntu --release 18.04 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbx"
++  assert_line --index 0 "toolbox"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -505,7 +505,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro ubuntu --release 20.04 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbx"
++  assert_line --index 0 "toolbox"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+diff --git a/test/system/230-cdi.bats b/test/system/230-cdi.bats
+index e92559d..83abb8f 100644
+--- a/test/system/230-cdi.bats
++++ b/test/system/230-cdi.bats
+@@ -948,7 +948,7 @@ teardown() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run cat /etc/ld.so.conf.d/toolbx-nvidia.conf
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 ""
+   assert_line --index 3 "/usr/lib64"
+@@ -982,7 +982,7 @@ teardown() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run cat /etc/ld.so.conf.d/toolbx-nvidia.conf
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 ""
+   assert_line --index 3 "/usr/lib"
+diff --git a/test/system/250-kerberos.bats b/test/system/250-kerberos.bats
+index fcc971d..77e3feb 100644
+--- a/test/system/250-kerberos.bats
++++ b/test/system/250-kerberos.bats
+@@ -62,7 +62,7 @@ teardown() {
+     run --keep-empty-lines --separate-stderr "$TOOLBX" run cat /etc/krb5.conf.d/kcm_default_ccache
+ 
+     assert_success
+-    assert_line --index 0 "# Written by Toolbx"
++    assert_line --index 0 "# Written by toolbox"
+     assert_line --index 1 "# https://containertoolbx.org/"
+     assert_line --index 2 "#"
+     assert_line --index 3 "# # To disable the KCM credential cache, comment out the following lines."
+@@ -110,7 +110,7 @@ teardown() {
+     cat /etc/krb5.conf.d/kcm_default_ccache
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 "#"
+   assert_line --index 3 "# # To disable the KCM credential cache, comment out the following lines."
+@@ -140,7 +140,7 @@ teardown() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro eln cat /etc/krb5.conf.d/kcm_default_ccache
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 "#"
+   assert_line --index 3 "# # To disable the KCM credential cache, comment out the following lines."
+@@ -170,7 +170,7 @@ teardown() {
+     cat /etc/krb5.conf.d/kcm_default_ccache
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 "#"
+   assert_line --index 3 "# # To disable the KCM credential cache, comment out the following lines."
+diff --git a/test/system/270-rpm.bats b/test/system/270-rpm.bats
+index 3a6d446..43a93d1 100644
+--- a/test/system/270-rpm.bats
++++ b/test/system/270-rpm.bats
+@@ -55,7 +55,7 @@ teardown() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run cat /usr/lib/rpm/macros.d/macros.toolbox
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 ""
+   assert_line --index 3 "%_netsharedpath /dev:/media:/mnt:/proc:/sys:/tmp:/var/lib/flatpak:/var/lib/libvirt"
+@@ -89,7 +89,7 @@ teardown() {
+     cat /usr/lib/rpm/macros.d/macros.toolbox
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 ""
+   assert_line --index 3 "%_netsharedpath /dev:/media:/mnt:/proc:/sys:/tmp:/var/lib/flatpak:/var/lib/libvirt"
+@@ -123,7 +123,7 @@ teardown() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro eln cat /usr/lib/rpm/macros.d/macros.toolbox
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 ""
+   assert_line --index 3 "%_netsharedpath /dev:/media:/mnt:/proc:/sys:/tmp:/var/lib/flatpak:/var/lib/libvirt"
+@@ -157,7 +157,7 @@ teardown() {
+     cat /usr/lib/rpm/macros.d/macros.toolbox
+ 
+   assert_success
+-  assert_line --index 0 "# Written by Toolbx"
++  assert_line --index 0 "# Written by toolbox"
+   assert_line --index 1 "# https://containertoolbx.org/"
+   assert_line --index 2 ""
+   assert_line --index 3 "%_netsharedpath /dev:/media:/mnt:/proc:/sys:/tmp:/var/lib/flatpak:/var/lib/libvirt"
+diff --git a/test/system/505-enter.bats b/test/system/505-enter.bats
+index a40c64a..2c6f35b 100644
+--- a/test/system/505-enter.bats
++++ b/test/system/505-enter.bats
+@@ -41,7 +41,7 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: container wrong-container not found"
+-  assert_line --index 1 "Use the '--container' option to select a Toolbx."
++  assert_line --index 1 "Use the '--container' option to select a toolbox."
+   assert_line --index 2 "Run 'toolbox --help' for usage."
+   assert [ ${#stderr_lines[@]} -eq 3 ]
+ }

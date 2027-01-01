@@ -1,6 +1,6 @@
-# Personal patches for Toolbx
+# Personal patches for toolbox
 
-This branch has a series of patches and no source of Toolbx. A script applies the series to an untouched release of
+This branch has a series of patches and no source of toolbox. A script applies the series to an untouched release of
 [containers/toolbox](https://github.com/containers/toolbox), and the result is for daily use on Fedora Silverblue.
 
 | File | Content |
@@ -23,7 +23,13 @@ This branch has a series of patches and no source of Toolbx. A script applies th
 | 0004 | `toolbox enter --distro arch` enters a Fedora container if no other exists. | It stops with an error. |
 | 0005 | `create` rejects a D-Bus address that also has a globally unique identifier (GUID). | It accepts each address that has a path. |
 | 0006 | No command works in a deleted directory. | All work, and `enter` starts in the home directory. |
-| 0007 | After the host kills `p11-kit server`, containers find no CA certificates through `p11-kit`. | Toolbx starts the server again. |
+| 0007 | After the host kills `p11-kit server`, containers find no CA certificates through `p11-kit`. | Toolbox starts the server again. |
+| 0008 | A container runs until you stop it ([#114](https://github.com/containers/toolbox/issues/114)). If the terminal window closes, the command keeps running in the container ([#1400](https://github.com/containers/toolbox/issues/1400)). | The container stops after its last session, unless something else runs in it. The command ends with the window, unless `nohup` started it. |
+| 0009 | The name is Toolbx in messages, manuals and the hostname, and toolbox elsewhere. | It is toolbox everywhere that a user reads it. |
+
+Patch 9 keeps the names that other programs or existing containers use: `/run/.toolbxenv`, the `toolbx-*` files in
+`/etc` of a container, the `TOOLBX_*` variables for the tests, and addresses on the web. Put a new patch before it in the
+series if upstream could take that patch.
 
 ## Build
 
@@ -45,10 +51,10 @@ meson compile -C /var/tmp/toolbox-build
 
 2. Change one thing there and add a test that fails without the change. If a manual in `doc` describes the old
    behavior, correct it too. Commit it with one line that names the change.
-3. Write the commit as the next file of the series. This example is patch 8:
+3. Write the commit as the next file of the series. This example is patch 10:
 
    ```bash
-   git -C /var/tmp/toolbox-edit format-patch series --start-number 8 --text --zero-commit --no-signature --no-stat \
+   git -C /var/tmp/toolbox-edit format-patch series --start-number 10 --text --zero-commit --no-signature --no-stat \
      --output-directory "$PWD/patches"
    ls patches/*.patch | sed 's#.*/##' >patches/series
    ```

@@ -5,3 +5,5 @@
 0005-cmd-create-Accept-all-forms-of-a-D-Bus-address-with-.patch
 0006-cmd-root-Work-in-a-directory-that-was-deleted.patch
 0007-cmd-run-Start-p11-kit-server-again-if-it-was-killed.patch
+0008-cmd-run-Stop-the-container-after-its-last-session.patch
+0009-Write-the-name-as-toolbox-everywhere.patch

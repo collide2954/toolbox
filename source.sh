@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write the source of Toolbx into a new folder: the untouched release, then each patch of the series.
+# Write the source of toolbox into a new folder: the untouched release, then each patch of the series.
 #   ./source.sh FOLDER            the patched source
 #   ./source.sh FOLDER --edit     the same as a Git repository, for work on a new patch
 set -euo pipefail

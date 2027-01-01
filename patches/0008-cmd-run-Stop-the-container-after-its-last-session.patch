@@ -1,0 +1,783 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:04:06 +0000
+Subject: [PATCH 8/9] cmd/run: Stop the container after its last session
+
+A container ran until somebody stopped it. Now each session holds a shared lock, and the last one stops the container if
+nothing else runs in its cgroup.
+
+A closed terminal window or a signal ended only podman(1), and the command stayed in the container, which would keep it
+running. Now the command gets the signal too.
+
+https://github.com/containers/toolbox/issues/114
+https://github.com/containers/toolbox/issues/1400
+
+diff --git a/doc/toolbox-enter.1.md b/doc/toolbox-enter.1.md
+index da0ab12..b9da315 100644
+--- a/doc/toolbox-enter.1.md
++++ b/doc/toolbox-enter.1.md
+@@ -25,6 +25,14 @@ A specific container can be selected using the CONTAINER argument.
+ A Toolbx container is an OCI container. Therefore, `toolbox enter` is
+ analogous to a `podman start` followed by a `podman exec`.
+ 
++The container starts when its first session begins. It stops when its last
++session ends, unless something else still runs inside, such as a background job
++or a `podman exec`. This needs cgroups v2. To keep the container running, leave
++a command running in it.
++
++When the terminal window closes, the shell gets a hangup, as it would on the
++host. Programs that ignore it, such as those started with `nohup`, go on.
++
+ ## OPTIONS ##
+ 
+ The following options are understood:
+@@ -62,4 +70,4 @@ $ toolbox enter foo
+ ## SEE ALSO
+ 
+ `toolbox(1)`, `toolbox-run(1)`, `podman(1)`, `podman-exec(1)`,
+-`podman-start(1)`
++`podman-start(1)`, `podman-stop(1)`
+diff --git a/doc/toolbox-run.1.md b/doc/toolbox-run.1.md
+index 3a4ab4a..73a18b7 100644
+--- a/doc/toolbox-run.1.md
++++ b/doc/toolbox-run.1.md
+@@ -22,6 +22,13 @@ the release of the host. A specific container can be selected using the
+ A Toolbx container is an OCI container. Therefore, `toolbox run` is analogous
+ to a `podman start` followed by a `podman exec`.
+ 
++The container starts when its first session begins. It stops when its last
++session ends, unless something else still runs inside, such as a background job
++or a `podman exec`. This needs cgroups v2. To keep the container running, leave
++a command running in it.
++
++The signals SIGHUP, SIGINT and SIGTERM also reach the command in the container.
++
+ ## OPTIONS ##
+ 
+ The following options are understood:
+@@ -105,4 +112,4 @@ $ toolbox run --container foo uptime
+ 
+ ## SEE ALSO
+ 
+-`toolbox(1)`, `podman(1)`, `podman-exec(1)`, `podman-start(1)`
++`toolbox(1)`, `podman(1)`, `podman-exec(1)`, `podman-start(1)`, `podman-stop(1)`
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index b052c17..67d92be 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -272,6 +272,20 @@ func runCommand(container string,
+ 		return errors.New(errMsg)
+ 	}
+ 
++	session := beginSession(container, containerObj.ID())
++	defer session.end()
++
++	// The last session could have stopped the container after it was inspected
++	if entryPointPID > 0 && getContainerCgroup(entryPointPID, containerObj.ID()) == "" && cgroupsVersion == 2 {
++		logrus.Debugf("Inspecting container %s", container)
++		containerObj, err = podman.InspectContainer(container)
++		if err != nil {
++			return fmt.Errorf("failed to inspect container %s", container)
++		}
++
++		entryPointPID = containerObj.EntryPointPID()
++	}
++
+ 	if err := callFlatpakSessionHelper(containerObj); err != nil {
+ 		return err
+ 	}
+@@ -350,9 +364,11 @@ func runCommand(container string,
+ 	}
+ 
+ 	logrus.Debugf("Container %s is initialized", container)
++	session.setEntryPoint(entryPointPID)
+ 
+ 	environ := append(cdiEnviron, p11KitServerEnviron...)
+-	if err := runCommandWithFallbacks(container,
++	if err := runCommandWithFallbacks(session,
++		container,
+ 		preserveFDs,
+ 		command,
+ 		environ,
+@@ -364,7 +380,8 @@ func runCommand(container string,
+ 	return nil
+ }
+ 
+-func runCommandWithFallbacks(container string,
++func runCommandWithFallbacks(session *session,
++	container string,
+ 	preserveFDs uint,
+ 	command, environ []string,
+ 	emitEscapeSequence, fallbackToBash bool) error {
+@@ -411,7 +428,8 @@ func runCommandWithFallbacks(container string,
+ 			envOptions,
+ 			fallbackToBash,
+ 			ttyNeeded,
+-			workDir)
++			workDir,
++			session.pidFile)
+ 
+ 		if emitEscapeSequence {
+ 			fmt.Printf("\033]777;container;push;%s;toolbox;%s\033\\", container, currentUser.Uid)
+@@ -423,7 +441,9 @@ func runCommandWithFallbacks(container string,
+ 			logrus.Debugf("%s", arg)
+ 		}
+ 
+-		exitCode, err := shell.RunWithExitCode("podman", os.Stdin, os.Stdout, stderr, execArgs...)
++		exitCode, err := session.run(ttyNeeded, func(ctx context.Context) (int, error) {
++			return shell.RunContextWithExitCode(ctx, "podman", os.Stdin, os.Stdout, stderr, execArgs...)
++		})
+ 
+ 		if emitEscapeSequence {
+ 			fmt.Printf("\033]777;container;pop;;;%s\033\\", currentUser.Uid)
+@@ -547,14 +567,21 @@ func callFlatpakSessionHelper(container podman.Container) error {
+ 	return nil
+ }
+ 
+-func constructCapShArgs(command []string, useLoginShell bool) []string {
++// constructCapShArgs also makes the shell write its process ID, which the command keeps, to pidFile
++func constructCapShArgs(command []string, useLoginShell bool, pidFile string) []string {
+ 	capShArgs := []string{"capsh", "--caps=", "--"}
+ 
+ 	if useLoginShell {
+ 		capShArgs = append(capShArgs, []string{"--login"}...)
+ 	}
+ 
+-	capShArgs = append(capShArgs, []string{"-c", "exec \"$@\"", "bash"}...)
++	script := "exec \"$@\""
++	if pidFile != "" {
++		script = "{ echo $$ >\"$1\"; } 2>/dev/null; shift; " + script
++		command = append([]string{pidFile}, command...)
++	}
++
++	capShArgs = append(capShArgs, []string{"-c", script, "bash"}...)
+ 	capShArgs = append(capShArgs, command...)
+ 
+ 	return capShArgs
+@@ -566,7 +593,7 @@ func constructExecArgs(container, preserveFDs string,
+ 	envOptions []string,
+ 	fallbackToBash bool,
+ 	ttyNeeded bool,
+-	workDir string) []string {
++	workDir, pidFile string) []string {
+ 
+ 	logLevelString := podman.LogLevel.String()
+ 
+@@ -603,7 +630,7 @@ func constructExecArgs(container, preserveFDs string,
+ 		container,
+ 	}...)
+ 
+-	capShArgs := constructCapShArgs(command, !fallbackToBash)
++	capShArgs := constructCapShArgs(command, !fallbackToBash, pidFile)
+ 	execArgs = append(execArgs, capShArgs...)
+ 
+ 	return execArgs
+diff --git a/src/cmd/session.go b/src/cmd/session.go
+new file mode 100644
+index 0000000..41606be
+--- /dev/null
++++ b/src/cmd/session.go
+@@ -0,0 +1,284 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"context"
++	"fmt"
++	"os"
++	"os/signal"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"syscall"
++	"time"
++
++	"github.com/containers/toolbox/pkg/podman"
++	"github.com/containers/toolbox/pkg/shell"
++	"github.com/containers/toolbox/pkg/utils"
++	"github.com/sirupsen/logrus"
++)
++
++// A session is one 'enter' or 'run'. Each session holds a shared lock for its container, so that only the last one can
++// get the exclusive lock that it needs to stop the container. New sessions wait while the container stops.
++type session struct {
++	container     string
++	entryPointPID int
++	id            string
++	idleTimeout   time.Duration
++	initStamp     string
++	lockFile      *os.File
++	pidFile       string
++}
++
++var procDirectory = "/proc"
++
++func beginSession(container, id string) *session {
++	s := &session{container: container, id: id, idleTimeout: 250 * time.Millisecond}
++
++	runtimeDirectory, err := utils.GetRuntimeDirectory(currentUser)
++	if err != nil {
++		logrus.Debugf("Beginning session in container %s: %s", container, err)
++		return s
++	}
++
++	s.pidFile = filepath.Join(runtimeDirectory, fmt.Sprintf("session-%d", os.Getpid()))
++
++	lock := filepath.Join(runtimeDirectory, "container-"+id+".lock")
++	lockFile, err := utils.Flock(lock, syscall.LOCK_SH)
++	if err != nil {
++		logrus.Debugf("Beginning session in container %s: %s", container, err)
++		return s
++	}
++
++	s.lockFile = lockFile
++	return s
++}
++
++func (s *session) setEntryPoint(pid int) {
++	s.entryPointPID = pid
++
++	if initStamp, err := utils.GetInitializedStamp(pid, currentUser); err == nil {
++		s.initStamp = initStamp
++	}
++}
++
++// end stops the container if this was its last session and nothing else runs in it
++func (s *session) end() {
++	if s.pidFile != "" {
++		os.Remove(s.pidFile)
++	}
++
++	if s.lockFile == nil {
++		return
++	}
++
++	defer s.lockFile.Close()
++
++	if s.entryPointPID <= 0 {
++		return
++	}
++
++	// If two sessions end together, then the kernel lets exactly one of them have the exclusive lock
++	if err := syscall.Flock(int(s.lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
++		logrus.Debugf("Container %s has other sessions", s.container)
++		return
++	}
++
++	if !s.waitUntilIdle() {
++		logrus.Debugf("Container %s still has running processes", s.container)
++		return
++	}
++
++	logrus.Debugf("Stopping container %s", s.container)
++
++	if err := podman.Stop(s.id); err != nil {
++		logrus.Debugf("Stopping container %s failed: %s", s.container, err)
++		return
++	}
++
++	// Another container can get the same process ID later
++	if s.initStamp != "" {
++		os.Remove(s.initStamp)
++	}
++}
++
++// run invokes podman(1) for a command in the container. If a signal ends podman(1), then the command gets it too,
++// because podman(1) would leave the command running.
++func (s *session) run(ttyNeeded bool, fn func(ctx context.Context) (int, error)) (int, error) {
++	ctx, cancel := context.WithCancelCause(context.Background())
++	defer cancel(nil)
++
++	signalCh := make(chan os.Signal, 1)
++	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM} {
++		// nohup(1) ignores SIGHUP
++		if !signal.Ignored(sig) {
++			signal.Notify(signalCh, sig)
++		}
++	}
++	defer signal.Stop(signalCh)
++
++	go func() {
++		select {
++		case sig := <-signalCh:
++			cancel(&shell.SignalError{Signal: sig.(syscall.Signal)})
++		case <-ctx.Done():
++		}
++	}()
++
++	exitCode, err := fn(ctx)
++
++	// Ctrl+C reaches podman(1) too, and podman(1) can exit before the signal arrives here
++	if s.commandPID() > 0 {
++		select {
++		case <-ctx.Done():
++		case <-time.After(250 * time.Millisecond):
++		}
++	}
++
++	signalErr, ok := context.Cause(ctx).(*shell.SignalError)
++	if !ok {
++		return exitCode, err
++	}
++
++	logrus.Debugf("Received %s in a session of container %s", signalErr.Signal, s.container)
++	s.signalCommand(signalErr.Signal, ttyNeeded)
++	return 128 + int(signalErr.Signal), nil
++}
++
++// commandPID returns 0 if the command doesn't run
++func (s *session) commandPID() int {
++	data, err := os.ReadFile(s.pidFile)
++	if err != nil {
++		return 0
++	}
++
++	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
++	if err != nil || pid <= 1 || getContainerCgroup(pid, s.id) == "" {
++		return 0
++	}
++
++	return pid
++}
++
++func (s *session) signalCommand(sig syscall.Signal, ttyNeeded bool) {
++	pid := s.commandPID()
++	if pid == 0 {
++		return
++	}
++
++	// The terminal is gone. Interactive shells ignore SIGTERM, but not SIGHUP.
++	if ttyNeeded {
++		sig = syscall.SIGHUP
++	}
++
++	// The command has a process group of its own, but only leads it if there's a terminal
++	target := pid
++	if pgid, err := syscall.Getpgid(pid); err == nil && pgid > 1 && pgid != syscall.Getpgrp() {
++		target = -pgid
++	}
++
++	if err := syscall.Kill(target, sig); err != nil {
++		logrus.Debugf("Sending %s to process %d failed: %s", sig, target, err)
++		return
++	}
++
++	syscall.Kill(target, syscall.SIGCONT)
++	s.idleTimeout = 2 * time.Second
++}
++
++// waitUntilIdle gives processes that are about to exit some time to do so
++func (s *session) waitUntilIdle() bool {
++	deadline := time.Now().Add(s.idleTimeout)
++
++	for {
++		if isContainerIdle(s.entryPointPID, s.id) {
++			return true
++		}
++
++		if time.Now().After(deadline) {
++			return false
++		}
++
++		time.Sleep(25 * time.Millisecond)
++	}
++}
++
++// getContainerCgroup returns the cgroup of the process, cut after the part that names the container. It's empty if the
++// process is not in the container, or if the host doesn't use cgroups v2.
++func getContainerCgroup(pid int, id string) string {
++	data, err := os.ReadFile(filepath.Join(procDirectory, strconv.Itoa(pid), "cgroup"))
++	if err != nil {
++		return ""
++	}
++
++	for _, line := range strings.Split(string(data), "\n") {
++		cgroup, ok := strings.CutPrefix(line, "0::")
++		if !ok {
++			continue
++		}
++
++		parts := strings.Split(cgroup, "/")
++		for i, part := range parts {
++			if part == "libpod-"+id || part == "libpod-"+id+".scope" {
++				return strings.Join(parts[:i+1], "/")
++			}
++		}
++	}
++
++	return ""
++}
++
++// isContainerIdle returns true if only the entry point and its children, such as updatedb(8), run in the container.
++// Everything else there has another parent, because Toolbx containers share the process IDs of the host.
++func isContainerIdle(entryPointPID int, id string) bool {
++	cgroup := getContainerCgroup(entryPointPID, id)
++	if cgroup == "" {
++		logrus.Debugf("The cgroup of container %s is unknown", id)
++		return false
++	}
++
++	entries, err := os.ReadDir(procDirectory)
++	if err != nil {
++		logrus.Debugf("Reading %s failed: %s", procDirectory, err)
++		return false
++	}
++
++	for _, entry := range entries {
++		pid, err := strconv.Atoi(entry.Name())
++		if err != nil || pid == entryPointPID || getContainerCgroup(pid, id) != cgroup {
++			continue
++		}
++
++		data, err := os.ReadFile(filepath.Join(procDirectory, entry.Name(), "stat"))
++		if err != nil {
++			continue
++		}
++
++		// The name of the command is in parentheses and can have any character
++		stat := string(data)
++		fields := strings.Fields(stat[strings.LastIndexByte(stat, ')')+1:])
++		if len(fields) < 2 || fields[0] == "Z" || fields[1] == strconv.Itoa(entryPointPID) {
++			continue
++		}
++
++		logrus.Debugf("Process %d runs in container %s", pid, id)
++		return false
++	}
++
++	return true
++}
+diff --git a/src/cmd/session_test.go b/src/cmd/session_test.go
+new file mode 100644
+index 0000000..b3a7f3d
+--- /dev/null
++++ b/src/cmd/session_test.go
+@@ -0,0 +1,198 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"bufio"
++	"context"
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"syscall"
++	"testing"
++	"time"
++
++	"github.com/containers/toolbox/pkg/shell"
++	"github.com/containers/toolbox/pkg/utils"
++	"github.com/stretchr/testify/assert"
++)
++
++const (
++	testContainerID     = "c0ffee"
++	testContainerCgroup = "/user.slice/libpod-c0ffee.scope/container"
++	testEntryPointPID   = 100
++)
++
++type testProcess struct {
++	pid    int
++	ppid   int
++	state  string
++	cgroup string
++}
++
++// useTestProcesses replaces /proc with one that has the entry point of a container and the given processes
++func useTestProcesses(t *testing.T, cgroup string, processes ...testProcess) {
++	directory := t.TempDir()
++	old := procDirectory
++	procDirectory = directory
++	t.Cleanup(func() { procDirectory = old })
++
++	processes = append(processes, testProcess{testEntryPointPID, 99, "S", cgroup})
++	for _, process := range processes {
++		base := filepath.Join(directory, strconv.Itoa(process.pid))
++		assert.NoError(t, os.Mkdir(base, 0755))
++
++		stat := fmt.Sprintf("%d (a) b) %s %d 1 1", process.pid, process.state, process.ppid)
++		assert.NoError(t, os.WriteFile(filepath.Join(base, "stat"), []byte(stat), 0644))
++
++		data := "1:name=systemd:/\n0::" + process.cgroup + "\n"
++		assert.NoError(t, os.WriteFile(filepath.Join(base, "cgroup"), []byte(data), 0644))
++	}
++}
++
++func TestIsContainerIdle(t *testing.T) {
++	testCases := []struct {
++		name    string
++		cgroup  string
++		process testProcess
++		idle    bool
++	}{
++		{"on the host", testContainerCgroup, testProcess{200, 1, "S", "/user.slice/app.scope"}, true},
++		{"in another container", testContainerCgroup, testProcess{200, 1, "S", "/user.slice/libpod-beef.scope"}, true},
++		{"monitor of the container", testContainerCgroup, testProcess{200, 1, "S", "/libpod-conmon-c0ffee.scope"}, true},
++		{"child of the entry point", testContainerCgroup, testProcess{200, 100, "S", testContainerCgroup}, true},
++		{"zombie", testContainerCgroup, testProcess{200, 1, "Z", testContainerCgroup}, true},
++		{"shell", testContainerCgroup, testProcess{200, 1, "S", testContainerCgroup}, false},
++		{"stopped job", testContainerCgroup, testProcess{200, 1, "T", testContainerCgroup}, false},
++		{"in a nested cgroup", testContainerCgroup, testProcess{200, 1, "S", testContainerCgroup + "/a/b"}, false},
++		{"without systemd", "/libpod_parent/libpod-c0ffee", testProcess{200, 1, "S", "/libpod_parent/libpod-c0ffee"}, false},
++		{"without a cgroup for the container", "/", testProcess{200, 1, "S", "/"}, false},
++	}
++
++	for _, tc := range testCases {
++		t.Run(tc.name, func(t *testing.T) {
++			useTestProcesses(t, tc.cgroup, tc.process)
++			assert.Equal(t, tc.idle, isContainerIdle(testEntryPointPID, testContainerID))
++		})
++	}
++
++	useTestProcesses(t, testContainerCgroup)
++	assert.False(t, isContainerIdle(300, testContainerID), "missing entry point")
++}
++
++func TestSessionEnd(t *testing.T) {
++	directory := t.TempDir()
++	log := filepath.Join(directory, "log")
++	script := "#!/bin/sh\nshift 2\necho \"$*\" >>\"$FAKE_LOG\"\n"
++	assert.NoError(t, os.WriteFile(filepath.Join(directory, "podman"), []byte(script), 0755))
++	t.Setenv("FAKE_LOG", log)
++	t.Setenv("PATH", directory+":"+os.Getenv("PATH"))
++
++	stamp := filepath.Join(directory, "stamp")
++	assert.NoError(t, os.WriteFile(stamp, nil, 0644))
++
++	begin := func() *session {
++		lockFile, err := utils.Flock(filepath.Join(directory, "lock"), syscall.LOCK_SH)
++		assert.NoError(t, err)
++		return &session{
++			entryPointPID: testEntryPointPID,
++			id:            testContainerID,
++			initStamp:     stamp,
++			lockFile:      lockFile,
++		}
++	}
++
++	t.Run("something still runs", func(t *testing.T) {
++		useTestProcesses(t, testContainerCgroup, testProcess{200, 1, "S", testContainerCgroup})
++		begin().end()
++		assert.NoFileExists(t, log)
++		assert.FileExists(t, stamp)
++	})
++
++	t.Run("two sessions", func(t *testing.T) {
++		useTestProcesses(t, testContainerCgroup)
++		first, second := begin(), begin()
++
++		first.end()
++		assert.NoFileExists(t, log)
++
++		second.end()
++		data, err := os.ReadFile(log)
++		assert.NoError(t, err)
++		assert.Equal(t, "stop "+testContainerID+"\n", string(data))
++		assert.NoFileExists(t, stamp)
++	})
++}
++
++func TestSessionSignal(t *testing.T) {
++	// The command in the container is the sleep(1), which doesn't lead its process group
++	command := exec.Command("sh", "-c", "sleep 60 & echo $!; wait")
++	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
++	stdout, err := command.StdoutPipe()
++	assert.NoError(t, err)
++	assert.NoError(t, command.Start())
++
++	line, err := bufio.NewReader(stdout).ReadString('\n')
++	assert.NoError(t, err)
++	pid, err := strconv.Atoi(strings.TrimSpace(line))
++	assert.NoError(t, err)
++
++	pidFile := filepath.Join(t.TempDir(), "pid")
++	assert.NoError(t, os.WriteFile(pidFile, []byte(line), 0644))
++	useTestProcesses(t, testContainerCgroup, testProcess{pid, 1, "S", testContainerCgroup})
++
++	s := &session{id: testContainerID, pidFile: pidFile}
++	start := time.Now()
++
++	// The stand-in for podman(1) exits before the signal arrives
++	script := fmt.Sprintf("(sleep 0.05; kill -TERM %d) >/dev/null 2>&1 & exit 1", os.Getpid())
++	exitCode, err := s.run(false, func(ctx context.Context) (int, error) {
++		return shell.RunContextWithExitCode(ctx, "sh", nil, nil, nil, "-c", script)
++	})
++
++	assert.NoError(t, err)
++	assert.Equal(t, 128+int(syscall.SIGTERM), exitCode)
++
++	var errExit *exec.ExitError
++	assert.ErrorAs(t, command.Wait(), &errExit)
++	assert.Equal(t, syscall.SIGTERM, errExit.Sys().(syscall.WaitStatus).Signal())
++	assert.Less(t, time.Since(start), 30*time.Second)
++}
++
++func TestConstructCapShArgs(t *testing.T) {
++	pidFile := filepath.Join(t.TempDir(), "pid")
++
++	for _, path := range []string{"", pidFile, "/nonexistent/pid"} {
++		args := constructCapShArgs([]string{"sh", "-c", "echo $$ \"$1\"", "sh", "a  b"}, false, path)
++		assert.Equal(t, []string{"capsh", "--caps=", "--"}, args[:3])
++
++		output, err := exec.Command("bash", args[3:]...).CombinedOutput()
++		assert.NoError(t, err)
++
++		pid, argument, _ := strings.Cut(strings.TrimSpace(string(output)), " ")
++		assert.Equal(t, "a  b", argument)
++
++		if path == pidFile {
++			data, err := os.ReadFile(pidFile)
++			assert.NoError(t, err)
++			assert.Equal(t, pid, strings.TrimSpace(string(data)))
++		}
++	}
++}
+diff --git a/src/meson.build b/src/meson.build
+index 996aaef..b48820d 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -22,6 +22,8 @@ sources = files(
+   'cmd/root_test.go',
+   'cmd/run.go',
+   'cmd/run_test.go',
++  'cmd/session.go',
++  'cmd/session_test.go',
+   'cmd/utils.go',
+   'cmd/utils_test.go',
+   'pkg/nvidia/nvidia.go',
+diff --git a/src/pkg/podman/podman.go b/src/pkg/podman/podman.go
+index 2bb7bae..0c271c7 100644
+--- a/src/pkg/podman/podman.go
++++ b/src/pkg/podman/podman.go
+@@ -420,6 +420,17 @@ func Start(container string, stderr io.Writer) error {
+ 	return nil
+ }
+ 
++func Stop(container string) error {
++	logLevelString := LogLevel.String()
++	args := []string{"--log-level", logLevelString, "stop", container}
++
++	if err := shell.Run("podman", nil, nil, nil, args...); err != nil {
++		return err
++	}
++
++	return nil
++}
++
+ func SystemMigrate(ociRuntimeRequired string) error {
+ 	logLevelString := LogLevel.String()
+ 	args := []string{"--log-level", logLevelString, "system", "migrate"}
+diff --git a/src/pkg/shell/shell.go b/src/pkg/shell/shell.go
+index 00fa369..04b11b4 100644
+--- a/src/pkg/shell/shell.go
++++ b/src/pkg/shell/shell.go
+@@ -23,10 +23,20 @@ import (
+ 	"io"
+ 	"os"
+ 	"os/exec"
++	"syscall"
+ 
+ 	"github.com/sirupsen/logrus"
+ )
+ 
++// SignalError as the cause of a cancelled context sends its signal to the command, instead of SIGKILL
++type SignalError struct {
++	Signal syscall.Signal
++}
++
++func (err *SignalError) Error() string {
++	return "received signal: " + err.Signal.String()
++}
++
+ func Run(name string, stdin io.Reader, stdout, stderr io.Writer, arg ...string) error {
+ 	ctx := context.Background()
+ 	err := RunContext(ctx, name, stdin, stdout, stderr, arg...)
+@@ -59,6 +69,14 @@ func RunContextWithExitCode(ctx context.Context,
+ 	cmd.Stdin = stdin
+ 	cmd.Stdout = stdout
+ 	cmd.Stderr = stderr
++	cmd.Cancel = func() error {
++		var signalErr *SignalError
++		if errors.As(context.Cause(ctx), &signalErr) {
++			return cmd.Process.Signal(signalErr.Signal)
++		}
++
++		return cmd.Process.Kill()
++	}
+ 
+ 	if err := cmd.Run(); err != nil {
+ 		if errors.Is(err, exec.ErrNotFound) {
+diff --git a/test/system/104-run.bats b/test/system/104-run.bats
+index 0cb10ac..3fae4d9 100644
+--- a/test/system/104-run.bats
++++ b/test/system/104-run.bats
+@@ -219,6 +219,35 @@ teardown() {
+   assert_line --index $((${#lines[@]}-1)) "Hello World"
+ }
+ 
++@test "run: Stop the container after its last session" {
++  create_container foo
++
++  "$TOOLBX" run --container foo sleep 10 3>&- &
++  local session=$!
++
++  run "$TOOLBX" run --container foo true
++  assert_success
++
++  run podman inspect --format '{{.State.Status}}' foo
++  assert_output "running"
++
++  kill "$session"
++  wait "$session" || true
++
++  run podman inspect --format '{{.State.Status}}' foo
++  assert_output "exited"
++}
++
++@test "run: Keep the container running for a background job" {
++  create_container foo
++
++  run "$TOOLBX" run --container foo bash -c 'sleep 30 >/dev/null 2>&1 &'
++  assert_success
++
++  run podman inspect --format '{{.State.Status}}' foo
++  assert_output "running"
++}
++
+ @test "run: 'sudo id' inside the default container" {
+   create_default_container
+ 
