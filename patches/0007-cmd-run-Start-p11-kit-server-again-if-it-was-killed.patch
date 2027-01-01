@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:49:04 +0000
+Subject: [PATCH 7/7] cmd/run: Start 'p11-kit server' again if it was killed
+
+Its socket stays in the file system when the server is killed, for
+example when the host runs out of memory.  Toolbx took the socket for a
+running server, and the containers had no CA certificates from PKCS #11
+until the next login.  Check that something listens to the socket, and
+replace it otherwise.
+
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index 34f51d3..b052c17 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -23,6 +23,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"net"
+ 	"os"
+ 	"path/filepath"
+ 	"strconv"
+@@ -885,6 +886,18 @@ func isPathPresent(container, path string) (bool, error) {
+ 	return true, nil
+ }
+ 
++// isSocketStale checks whether the process that listened to a Unix socket is gone. The socket stays in the file system if
++// the process was killed.
++func isSocketStale(path string) bool {
++	connection, err := net.Dial("unix", path)
++	if err != nil {
++		return errors.Is(err, unix.ECONNREFUSED)
++	}
++
++	connection.Close()
++	return false
++}
++
+ func isUsePollingSet() bool {
+ 	valueString := os.Getenv("TOOLBX_RUN_USE_POLLING")
+ 	if valueString == "" {
+@@ -1094,8 +1107,18 @@ func startP11KitServer() ([]string, error) {
+ 
+ 	if utils.PathExists(serverSocket) {
+ 		logrus.Debugf("%s: socket %s already exists", logPrefix, serverSocket)
+-		logrus.Debugf("%s: skipping", logPrefix)
+-		return serverEnviron, nil
++
++		if !isSocketStale(serverSocket) {
++			logrus.Debugf("%s: skipping", logPrefix)
++			return serverEnviron, nil
++		}
++
++		logrus.Debugf("%s: nothing listens to socket %s: replacing it", logPrefix, serverSocket)
++
++		if err := os.Remove(serverSocket); err != nil {
++			logrus.Debugf("%s: failed to remove socket %s: %s", logPrefix, serverSocket, err)
++			return nil, nil
++		}
+ 	}
+ 
+ 	serverArgs := []string{
+diff --git a/src/cmd/run_test.go b/src/cmd/run_test.go
+new file mode 100644
+index 0000000..82347a5
+--- /dev/null
++++ b/src/cmd/run_test.go
+@@ -0,0 +1,40 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *    http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"net"
++	"path/filepath"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++)
++
++func TestIsSocketStale(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "socket")
++	assert.False(t, isSocketStale(path), "missing socket")
++
++	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
++	assert.NoError(t, err)
++	assert.False(t, isSocketStale(path), "socket with a listener")
++
++	// Leave the socket behind, as a killed process does
++	listener.SetUnlinkOnClose(false)
++	listener.Close()
++	assert.FileExists(t, path)
++	assert.True(t, isSocketStale(path), "socket without a listener")
++}
+diff --git a/src/meson.build b/src/meson.build
+index f5e2e69..996aaef 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -21,6 +21,7 @@ sources = files(
+   'cmd/rootMigrationPath.go',
+   'cmd/root_test.go',
+   'cmd/run.go',
++  'cmd/run_test.go',
+   'cmd/utils.go',
+   'cmd/utils_test.go',
+   'pkg/nvidia/nvidia.go',

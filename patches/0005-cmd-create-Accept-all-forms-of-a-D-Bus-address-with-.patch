@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:49:03 +0000
+Subject: [PATCH 5/7] cmd/create: Accept all forms of a D-Bus address with a
+ path
+
+DBUS_SYSTEM_BUS_ADDRESS can have a GUID after the path, more than one
+address, and escaped characters.  An address with a GUID made 'toolbox
+create' fail with 'failed to get the path to the D-Bus system socket'.
+
+diff --git a/src/cmd/create.go b/src/cmd/create.go
+index cc6784f..6a306eb 100644
+--- a/src/cmd/create.go
++++ b/src/cmd/create.go
+@@ -20,6 +20,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"net/url"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -539,12 +540,12 @@ func getDBusSystemSocket() (string, error) {
+ 		address = "unix:path=/var/run/dbus/system_bus_socket"
+ 	}
+ 
+-	addressSplit := strings.Split(address, "=")
+-	if len(addressSplit) != 2 {
++	path, err := getPathFromDBusAddress(address)
++	if err != nil {
++		logrus.Debugf("Resolving path to the D-Bus system socket: failed to parse %s: %s", address, err)
+ 		return "", errors.New("failed to get the path to the D-Bus system socket")
+ 	}
+ 
+-	path := addressSplit[1]
+ 	pathEvaled, err := filepath.EvalSymlinks(path)
+ 	if err != nil {
+ 		logrus.Debugf("Resolving path to the D-Bus system socket: failed to evaluate symbolic links in %s: %s",
+@@ -610,6 +611,37 @@ func getImageSizeFromRegistryAsync(ctx context.Context, imageFull string) (<-cha
+ 	return retValCh, errCh
+ }
+ 
++// getPathFromDBusAddress returns the path of the first Unix socket in a D-Bus server address
++//
++// An address can have several alternatives with semicolons between them, each with several keys and escaped values. See:
++// https://dbus.freedesktop.org/doc/dbus-specification.html#addresses
++func getPathFromDBusAddress(address string) (string, error) {
++	for _, alternative := range strings.Split(address, ";") {
++		keys, ok := strings.CutPrefix(alternative, "unix:")
++		if !ok {
++			continue
++		}
++
++		for _, key := range strings.Split(keys, ",") {
++			value, ok := strings.CutPrefix(key, "path=")
++			if !ok {
++				continue
++			}
++
++			path, err := url.PathUnescape(value)
++			if err != nil {
++				return "", err
++			}
++
++			if path != "" {
++				return path, nil
++			}
++		}
++	}
++
++	return "", errors.New("no path to a Unix socket")
++}
++
+ func getServiceSocket(serviceName string, unitName string) (string, error) {
+ 	logrus.Debugf("Resolving path to the %s socket", serviceName)
+ 
+diff --git a/src/cmd/create_test.go b/src/cmd/create_test.go
+new file mode 100644
+index 0000000..c0740c9
+--- /dev/null
++++ b/src/cmd/create_test.go
+@@ -0,0 +1,51 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *    http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++)
++
++func TestGetPathFromDBusAddress(t *testing.T) {
++	testCases := []struct {
++		address string
++		path    string
++	}{
++		{"unix:path=/run/dbus/system_bus_socket", "/run/dbus/system_bus_socket"},
++		{"unix:path=/run/dbus/system_bus_socket,guid=0123456789abcdef", "/run/dbus/system_bus_socket"},
++		{"unix:guid=0123456789abcdef,path=/run/bus", "/run/bus"},
++		{"tcp:host=localhost,port=1234;unix:path=/run/bus", "/run/bus"},
++		{"unix:path=/run/with%20space%3d", "/run/with space="},
++	}
++
++	for _, tc := range testCases {
++		t.Run(tc.address, func(t *testing.T) {
++			path, err := getPathFromDBusAddress(tc.address)
++			assert.NoError(t, err)
++			assert.Equal(t, tc.path, path)
++		})
++	}
++
++	for _, address := range []string{"", "unix:", "unix:path=", "unix:abstract=/run/bus", "tcp:path=/run/bus", "unix:path=%zz"} {
++		t.Run("invalid: "+address, func(t *testing.T) {
++			_, err := getPathFromDBusAddress(address)
++			assert.Error(t, err)
++		})
++	}
++}
+diff --git a/src/meson.build b/src/meson.build
+index 8c71dd4..f5e2e69 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -8,6 +8,7 @@ sources = files(
+   'toolbox.go',
+   'cmd/completion.go',
+   'cmd/create.go',
++  'cmd/create_test.go',
+   'cmd/enter.go',
+   'cmd/help.go',
+   'cmd/initContainer.go',

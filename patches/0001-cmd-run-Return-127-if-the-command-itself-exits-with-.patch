@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:48:12 +0000
+Subject: [PATCH 1/7] cmd/run: Return 127 if the command itself exits with 127
+
+A shell exits with 127 when it does not find a command in a script.  If
+the working directory and the first command existed, 'toolbox run' took
+this for success and returned 0, so 'toolbox run make && ...' continued
+after a failed build.
+
+https://github.com/containers/toolbox/issues/657
+
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index ed421aa..262c413 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -481,10 +481,8 @@ func runCommandWithFallbacks(container string,
+ 						container)
+ 					return &exitError{exitCode, errors.New(errMsg)}
+ 				}
+-			} else if command[0] == "toolbox" {
+-				return &exitError{exitCode, nil}
+ 			} else {
+-				return nil
++				return &exitError{exitCode, nil}
+ 			}
+ 		default:
+ 			return &exitError{exitCode, nil}
+diff --git a/test/system/104-run.bats b/test/system/104-run.bats
+index dd45d43..0cb10ac 100644
+--- a/test/system/104-run.bats
++++ b/test/system/104-run.bats
+@@ -848,6 +848,14 @@ teardown() {
+   assert_output ""
+ }
+ 
++@test "run: Smoke test with 'exit 127'" {
++  create_default_container
++
++  run -127 --keep-empty-lines "$TOOLBX" run /bin/sh -c 'exit 127'
++  assert_failure
++  assert_output ""
++}
++
+ @test "run: Pass down 1 invalid file descriptor" {
+   local default_container_name
+   default_container_name="$(get_system_id)-toolbox-$(get_system_version)"

@@ -1,0 +1,326 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:49:03 +0000
+Subject: [PATCH 2/7] cmd/rm, cmd/rmi: Return 1 if something could not be
+ removed
+
+Both commands showed the error and then returned 0, so a script could
+not notice it.  The test suite already had the correct expectations, but
+they were commented out or skipped as known bugs.
+
+With '--all', each image is now processed once, even if it has more than
+one name.  Otherwise, the second attempt would count as a failure.
+
+diff --git a/doc/toolbox-rm.1.md b/doc/toolbox-rm.1.md
+index c833288..3add868 100644
+--- a/doc/toolbox-rm.1.md
++++ b/doc/toolbox-rm.1.md
+@@ -27,6 +27,12 @@ well.
+ 
+ Force the removal of running and paused Toolbx containers.
+ 
++## EXIT STATUS
++
++**0** All the specified containers were removed
++
++**1** At least one container could not be removed, and the others were
++
+ ## EXAMPLES
+ 
+ ### Remove a Toolbx container named `fedora-toolbox-gegl:45`
+diff --git a/doc/toolbox-rmi.1.md b/doc/toolbox-rmi.1.md
+index 7ea58df..95ad94a 100644
+--- a/doc/toolbox-rmi.1.md
++++ b/doc/toolbox-rmi.1.md
+@@ -27,6 +27,12 @@ Remove all Toolbx images. It can be used in conjunction with `--force` as well.
+ Force the removal of Toolbx images that are used by Toolbx containers. The
+ dependent containers will be removed as well.
+ 
++## EXIT STATUS
++
++**0** All the specified images were removed
++
++**1** At least one image could not be removed, and the others were
++
+ ## EXAMPLES
+ 
+ ### Remove a Toolbx image named `localhost/fedora-toolbox-gegl:45`
+diff --git a/src/cmd/rm.go b/src/cmd/rm.go
+index d4d0aac..747e1fc 100644
+--- a/src/cmd/rm.go
++++ b/src/cmd/rm.go
+@@ -67,6 +67,8 @@ func rm(cmd *cobra.Command, args []string) error {
+ 		return &exitError{exitCode, err}
+ 	}
+ 
++	var failed bool
++
+ 	if rmFlags.deleteAll {
+ 		logrus.Debug("Getting all containers")
+ 
+@@ -81,6 +83,7 @@ func rm(cmd *cobra.Command, args []string) error {
+ 			containerID := container.ID()
+ 			if err := podman.RemoveContainer(containerID, rmFlags.forceDelete); err != nil {
+ 				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
++				failed = true
+ 				continue
+ 			}
+ 		}
+@@ -98,21 +101,29 @@ func rm(cmd *cobra.Command, args []string) error {
+ 			containerObj, err := podman.InspectContainer(container)
+ 			if err != nil {
+ 				fmt.Fprintf(os.Stderr, "Error: failed to inspect container %s\n", container)
++				failed = true
+ 				continue
+ 			}
+ 
+ 			if !containerObj.IsToolbx() {
+ 				fmt.Fprintf(os.Stderr, "Error: %s is not a Toolbx container\n", container)
++				failed = true
+ 				continue
+ 			}
+ 
+ 			if err := podman.RemoveContainer(container, rmFlags.forceDelete); err != nil {
+ 				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
++				failed = true
+ 				continue
+ 			}
+ 		}
+ 	}
+ 
++	if failed {
++		// The errors were already shown
++		return &exitError{1, nil}
++	}
++
+ 	return nil
+ }
+ 
+diff --git a/src/cmd/rm_test.go b/src/cmd/rm_test.go
+new file mode 100644
+index 0000000..4b1a1db
+--- /dev/null
++++ b/src/cmd/rm_test.go
+@@ -0,0 +1,108 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *    http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/containers/toolbox/pkg/utils"
++	"github.com/spf13/cobra"
++	"github.com/stretchr/testify/assert"
++)
++
++// A stand-in for podman(1). It knows one container and one image with two names, and each removal has the exit code
++// FAKE_REMOVAL. It adds the last argument of each removal to FAKE_LOG.
++const fakePodman = `#!/bin/sh
++shift 2
++for last; do :; done
++label='"Labels": {"com.github.containers.toolbox": "true"}'
++case "$1 $last" in
++  "ps names") echo "[{\"Id\": \"c1\", \"Names\": [\"good\"], $label}]" ;;
++  "images json") echo "[{\"Id\": \"i1\", \"Names\": [\"a:1\", \"b:1\"], $label}]" ;;
++  "inspect good") echo "[{\"Id\": \"x1\", \"Config\": {$label}, $label}]" ;;
++  "inspect "*) exit 125 ;;
++  "rm "* | "rmi "*) echo "$last" >>"$FAKE_LOG"; exit "$FAKE_REMOVAL" ;;
++  *) exit 99 ;;
++esac
++`
++
++func TestRemovalExitCode(t *testing.T) {
++	if utils.IsInsideContainer() {
++		t.Skip("the commands are forwarded to the host inside a container")
++	}
++
++	commands := []struct {
++		name      string
++		fn        func(*cobra.Command, []string) error
++		deleteAll *bool
++		id        string
++	}{
++		{"rm", rm, &rmFlags.deleteAll, "c1"},
++		{"rmi", rmi, &rmiFlags.deleteAll, "i1"},
++	}
++
++	testCases := []struct {
++		name      string
++		args      []string
++		deleteAll bool
++		removal   string
++		failure   bool
++		attempts  int
++	}{
++		{"one", []string{"good"}, false, "0", false, 1},
++		{"one that is in use", []string{"good"}, false, "2", true, 1},
++		{"one that is missing", []string{"missing"}, false, "0", true, 0},
++		{"one that is missing before a good one", []string{"missing", "good"}, false, "0", true, 1},
++		{"all", nil, true, "0", false, 1},
++		{"all with one in use", nil, true, "2", true, 1},
++	}
++
++	dir := t.TempDir()
++	assert.NoError(t, os.WriteFile(filepath.Join(dir, "podman"), []byte(fakePodman), 0755))
++	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
++
++	for _, command := range commands {
++		for _, tc := range testCases {
++			t.Run(command.name+" "+tc.name, func(t *testing.T) {
++				log := filepath.Join(t.TempDir(), "log")
++				t.Setenv("FAKE_LOG", log)
++				t.Setenv("FAKE_REMOVAL", tc.removal)
++
++				*command.deleteAll = tc.deleteAll
++				defer func() { *command.deleteAll = false }()
++
++				err := command.fn(nil, tc.args)
++				if tc.failure {
++					var errExit *exitError
++					assert.ErrorAs(t, err, &errExit)
++					assert.Equal(t, 1, errExit.code)
++				} else {
++					assert.NoError(t, err)
++				}
++
++				data, _ := os.ReadFile(log)
++				assert.Equal(t, tc.attempts, strings.Count(string(data), "\n"))
++				if tc.deleteAll {
++					assert.Equal(t, command.id+"\n", string(data))
++				}
++			})
++		}
++	}
++}
+diff --git a/src/cmd/rmi.go b/src/cmd/rmi.go
+index 70e3dc8..6d7a5a0 100644
+--- a/src/cmd/rmi.go
++++ b/src/cmd/rmi.go
+@@ -67,6 +67,8 @@ func rmi(cmd *cobra.Command, args []string) error {
+ 		return &exitError{exitCode, err}
+ 	}
+ 
++	var failed bool
++
+ 	if rmiFlags.deleteAll {
+ 		logrus.Debug("Getting all images")
+ 
+@@ -76,11 +78,21 @@ func rmi(cmd *cobra.Command, args []string) error {
+ 			return errors.New("failed to get images")
+ 		}
+ 
++		processedIDs := make(map[string]struct{})
++
+ 		for toolboxImages.Next() {
+ 			image := toolboxImages.Get()
+ 			imageID := image.ID()
++
++			// An image with more than one name is in the list once for each name
++			if _, ok := processedIDs[imageID]; ok {
++				continue
++			}
++
++			processedIDs[imageID] = struct{}{}
+ 			if err := podman.RemoveImage(imageID, rmiFlags.forceDelete); err != nil {
+ 				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
++				failed = true
+ 				continue
+ 			}
+ 		}
+@@ -98,21 +110,29 @@ func rmi(cmd *cobra.Command, args []string) error {
+ 			imageObj, err := podman.InspectImage(image)
+ 			if err != nil {
+ 				fmt.Fprintf(os.Stderr, "Error: failed to inspect image %s\n", image)
++				failed = true
+ 				continue
+ 			}
+ 
+ 			if !imageObj.IsToolbx() {
+ 				fmt.Fprintf(os.Stderr, "Error: %s is not a Toolbx image\n", image)
++				failed = true
+ 				continue
+ 			}
+ 
+ 			if err := podman.RemoveImage(image, rmiFlags.forceDelete); err != nil {
+ 				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
++				failed = true
+ 				continue
+ 			}
+ 		}
+ 	}
+ 
++	if failed {
++		// The errors were already shown
++		return &exitError{1, nil}
++	}
++
+ 	return nil
+ }
+ 
+diff --git a/src/meson.build b/src/meson.build
+index 867ae00..6651c8c 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -13,6 +13,7 @@ sources = files(
+   'cmd/initContainer.go',
+   'cmd/list.go',
+   'cmd/rm.go',
++  'cmd/rm_test.go',
+   'cmd/rmi.go',
+   'cmd/root.go',
+   'cmd/rootDefault.go',
+diff --git a/test/system/106-rm.bats b/test/system/106-rm.bats
+index a99fd84..2a6384f 100644
+--- a/test/system/106-rm.bats
++++ b/test/system/106-rm.bats
+@@ -35,18 +35,17 @@ teardown() {
+   container_name="nonexistentcontainer"
+   run --keep-empty-lines "$TOOLBX" rm "$container_name"
+ 
+-  #assert_failure  #BUG: it should return 1
++  assert_failure
+   assert_line --index 0 "Error: failed to inspect container $container_name"
+ }
+ 
+ @test "rm: Try to remove a running container" {
+-  skip "Bug: Fail in 'toolbox rm' does not return non-zero value"
+   create_container running
+   start_container running
+ 
+   run --keep-empty-lines "$TOOLBX" rm running
+ 
+-  #assert_failure  #BUG: it should return 1
++  assert_failure
+   assert_line --index 0 "Error: container running is running"
+ }
+ 
+diff --git a/test/system/107-rmi.bats b/test/system/107-rmi.bats
+index 0db1600..64e6a14 100644
+--- a/test/system/107-rmi.bats
++++ b/test/system/107-rmi.bats
+@@ -232,7 +232,6 @@ teardown() {
+ }
+ 
+ @test "rmi: Try --all with a running container" {
+-  skip "Bug: Fail in 'toolbox rmi' does not return non-zero value"
+   num_of_images="$(list_images)"
+   assert_equal "$num_of_images" 0
+ 

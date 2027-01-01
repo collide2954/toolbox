@@ -1,0 +1,7 @@
+0001-cmd-run-Return-127-if-the-command-itself-exits-with-.patch
+0002-cmd-rm-cmd-rmi-Return-1-if-something-could-not-be-re.patch
+0003-cmd-Show-the-reason-if-Podman-fails-to-create-pull-o.patch
+0004-cmd-enter-Don-t-enter-a-different-distribution-than-.patch
+0005-cmd-create-Accept-all-forms-of-a-D-Bus-address-with-.patch
+0006-cmd-root-Work-in-a-directory-that-was-deleted.patch
+0007-cmd-run-Start-p11-kit-server-again-if-it-was-killed.patch

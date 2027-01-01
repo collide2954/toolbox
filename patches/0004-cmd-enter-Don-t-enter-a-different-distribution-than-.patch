@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:49:03 +0000
+Subject: [PATCH 4/7] cmd/enter: Don't enter a different distribution than the
+ one asked for
+
+If there was only one container, 'toolbox enter --distro arch' entered
+it, even if it was a Fedora container.  This fallback is for the default
+container.  '--release' already turned it off, but '--distro' did not,
+and it is enough by itself for Arch Linux.
+
+diff --git a/src/cmd/enter.go b/src/cmd/enter.go
+index 9ba84d6..fee9d00 100644
+--- a/src/cmd/enter.go
++++ b/src/cmd/enter.go
+@@ -100,6 +100,10 @@ func enter(cmd *cobra.Command, args []string) error {
+ 		defaultContainer = false
+ 	}
+ 
++	if enterFlags.distro != "" {
++		defaultContainer = false
++	}
++
+ 	if enterFlags.release != "" {
+ 		defaultContainer = false
+ 	}
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index 6f89ea6..34f51d3 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -126,6 +126,10 @@ func run(cmd *cobra.Command, args []string) error {
+ 		defaultContainer = false
+ 	}
+ 
++	if runFlags.distro != "" {
++		defaultContainer = false
++	}
++
+ 	if runFlags.release != "" {
+ 		defaultContainer = false
+ 	}
+diff --git a/test/system/105-enter.bats b/test/system/105-enter.bats
+index 0227d79..7ab8e1a 100644
+--- a/test/system/105-enter.bats
++++ b/test/system/105-enter.bats
+@@ -157,6 +157,16 @@ teardown() {
+   skip "Testing of entering Toolbxes is not implemented"
+ }
+ 
++@test "enter: Try to enter a different distribution when only 1 other container is present" {
++  create_container other-container
++
++  run --keep-empty-lines "$TOOLBX" enter --distro arch </dev/null
++
++  assert_failure
++  assert_line --index 0 "Error: container arch-toolbox-latest not found"
++  refute_line --partial "Entering container"
++}
++
+ # TODO: Write the test
+ @test "enter: Enter a specific Toolbx" {
+   skip "Testing of entering Toolbxes is not implemented"

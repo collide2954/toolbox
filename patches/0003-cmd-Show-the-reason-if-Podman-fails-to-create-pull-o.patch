@@ -1,0 +1,263 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:49:03 +0000
+Subject: [PATCH 3/7] cmd: Show the reason if Podman fails to create, pull or
+ start
+
+'failed to start container foo' does not say what to do about it.
+Podman wrote the reason to its standard error stream, but it was thrown
+away.  For a container that does not start, it was missing even with
+'--verbose'.  Show it in a line of its own after the error.
+
+diff --git a/src/cmd/create.go b/src/cmd/create.go
+index bdd86be..cc6784f 100644
+--- a/src/cmd/create.go
++++ b/src/cmd/create.go
+@@ -493,8 +493,10 @@ func createContainer(container, image, release, authFile string, showCommandToEn
+ 		defer s.Stop()
+ 	}
+ 
+-	if err := shell.Run("podman", nil, nil, nil, createArgs...); err != nil {
+-		return fmt.Errorf("failed to create container %s", container)
++	stderr, stderrBuffer := newPodmanStderr()
++	if err := shell.Run("podman", nil, nil, stderr, createArgs...); err != nil {
++		summary := fmt.Sprintf("failed to create container %s", container)
++		return createErrorPodman(summary, stderrBuffer.String())
+ 	}
+ 
+ 	// The spinner must be stopped before showing the 'enter' hint below.
+@@ -742,9 +744,13 @@ func pullImage(image, release, authFile string) (bool, error) {
+ 		defer s.Stop()
+ 	}
+ 
+-	if err := podman.Pull(imageFull, authFile); err != nil {
++	stderr, stderrBuffer := newPodmanStderr()
++	if err := podman.Pull(imageFull, authFile, stderr); err != nil {
++		summary := fmt.Sprintf("failed to pull image %s", imageFull)
++		errPodman := createErrorPodman(summary, stderrBuffer.String())
++
+ 		var builder strings.Builder
+-		fmt.Fprintf(&builder, "failed to pull image %s\n", imageFull)
++		fmt.Fprintf(&builder, "%s\n", errPodman)
+ 		fmt.Fprintf(&builder, "If it was a private image, log in with: podman login %s\n", domain)
+ 		fmt.Fprintf(&builder, "Use '%s --verbose ...' for further details.", executableBase)
+ 
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index 262c413..6f89ea6 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -1008,14 +1008,15 @@ func showEntryPointLogs(container string, since time.Time) error {
+ }
+ 
+ func startContainer(container string) error {
+-	var stderr strings.Builder
+-	if err := podman.Start(container, &stderr); err == nil {
++	stderr, stderrBuffer := newPodmanStderr()
++	if err := podman.Start(container, stderr); err == nil {
+ 		return nil
+ 	}
+ 
+-	errString := stderr.String()
++	errString := stderrBuffer.String()
+ 	if !strings.Contains(errString, "use system migrate to mitigate") {
+-		return fmt.Errorf("failed to start container %s", container)
++		summary := fmt.Sprintf("failed to start container %s", container)
++		return createErrorPodman(summary, errString)
+ 	}
+ 
+ 	ociRuntimeRequired := "runc"
+diff --git a/src/cmd/utils.go b/src/cmd/utils.go
+index 191da4e..2bb0978 100644
+--- a/src/cmd/utils.go
++++ b/src/cmd/utils.go
+@@ -332,6 +332,17 @@ func createErrorInvalidRelease(hint string) error {
+ 	return errors.New(errMsg)
+ }
+ 
++// createErrorPodman returns an error with the given summary, followed by the reason that podman(1) wrote to its standard
++// error stream, if there was one.
++func createErrorPodman(summary, stderr string) error {
++	reason := getPodmanReason(stderr)
++	if reason == "" {
++		return errors.New(summary)
++	}
++
++	return fmt.Errorf("%s\nPodman: %s", summary, reason)
++}
++
+ func createErrorProfileDNotFound() error {
+ 	const profileD = "/etc/profile.d"
+ 
+@@ -422,6 +433,19 @@ func getCurrentUserShell() (string, error) {
+ 	return passwdLineParts[passwdLinePartsCount-1], nil
+ }
+ 
++// getPodmanReason extracts the error from the standard error stream of podman(1). It can have other lines before the
++// error, such as the progress of a download.
++func getPodmanReason(stderr string) string {
++	const prefix = "Error: "
++
++	stderr = strings.TrimSpace(stderr)
++	if index := strings.LastIndex("\n"+stderr, "\n"+prefix); index != -1 {
++		return stderr[index+len(prefix):]
++	}
++
++	return ""
++}
++
+ func getUsageForCommonCommands() string {
+ 	var builder strings.Builder
+ 	builder.WriteString("create    Create a new Toolbx container\n")
+@@ -432,6 +456,18 @@ func getUsageForCommonCommands() string {
+ 	return usage
+ }
+ 
++// newPodmanStderr returns a writer for the standard error stream of podman(1), and the buffer that collects it. The
++// stream is also shown when debugging.
++func newPodmanStderr() (io.Writer, *strings.Builder) {
++	var buffer strings.Builder
++
++	if logLevel := logrus.GetLevel(); logLevel >= logrus.DebugLevel {
++		return io.MultiWriter(os.Stderr, &buffer), &buffer
++	}
++
++	return &buffer, &buffer
++}
++
+ func poll(pollFn pollFunc, eventFD int32, fds ...int32) error {
+ 	if len(fds) == 0 {
+ 		panic("file descriptors not specified")
+diff --git a/src/cmd/utils_test.go b/src/cmd/utils_test.go
+new file mode 100644
+index 0000000..bccf298
+--- /dev/null
++++ b/src/cmd/utils_test.go
+@@ -0,0 +1,64 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *    http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++)
++
++func TestCreateErrorPodman(t *testing.T) {
++	testCases := []struct {
++		name     string
++		stderr   string
++		expected string
++	}{
++		{
++			"no output",
++			"",
++			"failed to start container foo",
++		},
++		{
++			"output without an error",
++			"Trying to pull registry.example.com/foo:1...\n",
++			"failed to start container foo",
++		},
++		{
++			"only an error",
++			"Error: OCI runtime error: crun: no such file\n",
++			"failed to start container foo\nPodman: OCI runtime error: crun: no such file",
++		},
++		{
++			"progress before an error",
++			"Trying to pull registry.example.com/foo:1...\nError: reading manifest: unknown\n",
++			"failed to start container foo\nPodman: reading manifest: unknown",
++		},
++		{
++			"error with two lines",
++			"Error: first line\nsecond line\n",
++			"failed to start container foo\nPodman: first line\nsecond line",
++		},
++	}
++
++	for _, tc := range testCases {
++		t.Run(tc.name, func(t *testing.T) {
++			err := createErrorPodman("failed to start container foo", tc.stderr)
++			assert.EqualError(t, err, tc.expected)
++		})
++	}
++}
+diff --git a/src/meson.build b/src/meson.build
+index 6651c8c..8c71dd4 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -21,6 +21,7 @@ sources = files(
+   'cmd/root_test.go',
+   'cmd/run.go',
+   'cmd/utils.go',
++  'cmd/utils_test.go',
+   'pkg/nvidia/nvidia.go',
+   'pkg/podman/container.go',
+   'pkg/podman/errors.go',
+diff --git a/src/pkg/podman/podman.go b/src/pkg/podman/podman.go
+index c50d16b..2bb7bae 100644
+--- a/src/pkg/podman/podman.go
++++ b/src/pkg/podman/podman.go
+@@ -322,7 +322,7 @@ func LogsContext(ctx context.Context, container string, follow bool, since time.
+ //
+ // authfile is a path to a JSON authentication file and is internally used only
+ // if it is not an empty string.
+-func Pull(imageName string, authfile string) error {
++func Pull(imageName string, authfile string, stderr io.Writer) error {
+ 	logLevelString := LogLevel.String()
+ 	args := []string{"--log-level", logLevelString, "pull"}
+ 
+@@ -332,7 +332,7 @@ func Pull(imageName string, authfile string) error {
+ 
+ 	args = append(args, imageName)
+ 
+-	if err := shell.Run("podman", nil, nil, nil, args...); err != nil {
++	if err := shell.Run("podman", nil, nil, stderr, args...); err != nil {
+ 		return err
+ 	}
+ 
+diff --git a/test/system/101-create.bats b/test/system/101-create.bats
+index 9518407..63ceae9 100644
+--- a/test/system/101-create.bats
++++ b/test/system/101-create.bats
+@@ -653,9 +653,9 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: failed to pull image foo.org/bar"
+-  assert_line --index 1 "If it was a private image, log in with: podman login foo.org"
+-  assert_line --index 2 "Use 'toolbox --verbose ...' for further details."
+-  assert [ ${#stderr_lines[@]} -eq 3 ]
++  assert_line --index 1 --regexp "^Podman: .+"
++  assert_line "If it was a private image, log in with: podman login foo.org"
++  assert_line "Use 'toolbox --verbose ...' for further details."
+ }
+ 
+ @test "create: Try Arch Linux with an invalid release ('--release foo')" {
+@@ -1268,9 +1268,9 @@ teardown() {
+   assert [ ${#lines[@]} -eq 0 ]
+   lines=("${stderr_lines[@]}")
+   assert_line --index 0 "Error: failed to pull image $DOCKER_REG_URI/$image"
+-  assert_line --index 1 "If it was a private image, log in with: podman login $DOCKER_REG_URI"
+-  assert_line --index 2 "Use 'toolbox --verbose ...' for further details."
+-  assert [ ${#stderr_lines[@]} -eq 3 ]
++  assert_line --index 1 --regexp "^Podman: .+"
++  assert_line "If it was a private image, log in with: podman login $DOCKER_REG_URI"
++  assert_line "Use 'toolbox --verbose ...' for further details."
+ 
+   local container="fedora-toolbox-34"
+ 
