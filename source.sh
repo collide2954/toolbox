@@ -18,7 +18,8 @@ git -C "$here" archive "$commit" | tar -x -C "$folder"
 
 count=0
 while read -r name; do
-  patch --directory="$folder" -p1 --forward --silent --fuzz=0 --no-backup-if-mismatch <"$here/patches/$name" ||
+  # Silverblue has no patch(1). Without the limit, Git skips all files if the folder is inside a repository.
+  GIT_CEILING_DIRECTORIES=$(dirname "$folder") git -C "$folder" apply --whitespace=nowarn "$here/patches/$name" ||
     die "$name does not fit $tag"
   count=$((count + 1))
 done <"$here/patches/series"
