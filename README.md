@@ -10,6 +10,7 @@ This branch has a series of patches and no source of toolbox. A script applies t
 | `patches/series` | The order of the patches |
 | `release.sh` | Checks the tag of the release and the list of patches |
 | `source.sh` | Writes the release into a new folder and applies the series |
+| `packaging` | The build and the test of the package for the RPM Package Manager (RPM) |
 
 **Never change the source directly.** Each change is a patch file in the series, also a fix from upstream.
 
@@ -31,9 +32,39 @@ Patch 9 keeps the names that other programs or existing containers use: `/run/.t
 `/etc` of a container, the `TOOLBX_*` variables for the tests, and addresses on the web. Put a new patch before it in the
 series if upstream could take that patch.
 
-## Build
+## Build and install
 
-The build needs Go, Meson, a C compiler, `go-md2man` and the headers of `libsubid`.
+The build needs `podman`, and it runs in containers. Only the preparation uses the network. It downloads the build image
+and the Go modules, and Go compares each module with its checksum in `go.sum`. Two builds of a commit have the same bytes.
+
+1. Build the last commit. The build uses three processor cores and at most 3 GB of memory:
+
+   ```bash
+   ./packaging/build.sh
+   ```
+
+2. Install the package over the one of Fedora, in an empty container:
+
+   ```bash
+   ./packaging/test.sh
+   ```
+
+3. Silverblue already has toolbox in its base image, so replace it there. Then restart the computer:
+
+   ```bash
+   rpm-ostree override replace ./packaging/out/toolbox-*.rpm
+   ```
+
+The same command replaces an older build. `rpm-ostree upgrade` keeps the package and does not update it. To go back to the
+toolbox of Fedora, run this command and restart:
+
+```bash
+rpm-ostree override reset toolbox
+```
+
+Existing containers work with the package, and keep their hostname `toolbx`.
+
+To build without a package, use the source directly. This needs Go, Meson, a C compiler, `go-md2man` and the headers of `libsubid`:
 
 ```bash
 ./source.sh /var/tmp/toolbox-source

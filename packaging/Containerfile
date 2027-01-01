@@ -1,0 +1,7 @@
+# The build environment. The base image is pinned by digest. The packages come from the release
+# repository of Fedora 45, which does not change after the release.
+FROM registry.fedoraproject.org/fedora@sha256:4de6843a213aa8533d273f1de00ab7e71bec7d33c6481b810d63fc07efd3ca83
+RUN dnf --repo=fedora --setopt=install_weak_deps=False install -y \
+      bash-completion-devel gcc git-core golang golang-github-cpuguy83-md2man meson rpm-build \
+      shadow-utils-subid-devel ShellCheck systemd-devel systemd-rpm-macros >/tmp/dnf.log 2>&1 \
+      || { cat /tmp/dnf.log; exit 1; }
