@@ -1,0 +1,752 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:48:46 +0000
+Subject: [PATCH] Add a command that renames a container
+
+"toolbox rename CONTAINER NAME" does it with podman(1), and refuses a running container, because the hostname changes only
+at the next start.
+
+Until now the entry point only replaced the two hostnames that toolbox used for all containers, so a renamed container would
+have kept its first name as the hostname. It now always sets the hostname to the current name, unless the container shares
+the hostname of the host. Podman updates the name in /run/.containerenv only after a reboot, so toolbox passes it in a file.
+
+diff --git a/doc/meson.build b/doc/meson.build
+index f5b3666..2f3b67a 100644
+--- a/doc/meson.build
++++ b/doc/meson.build
+@@ -12,6 +12,7 @@ manuals = {
+     'toolbox-init-container',
+     'toolbox-help',
+     'toolbox-list',
++    'toolbox-rename',
+     'toolbox-rm',
+     'toolbox-rmi',
+     'toolbox-run',
+diff --git a/doc/toolbox-create.1.md b/doc/toolbox-create.1.md
+index d208f7d..37b65e2 100644
+--- a/doc/toolbox-create.1.md
++++ b/doc/toolbox-create.1.md
+@@ -32,7 +32,7 @@ using the CONTAINER argument.
+ 
+ The hostname of the container is its name, so the prompt shows which container
+ it belongs to. Dots and underscores become hyphens, and the hostname has at
+-most 63 characters.
++most 63 characters. `toolbox rename` changes both.
+ 
+ ### Container Configuration
+ 
+diff --git a/doc/toolbox-init-container.1.md b/doc/toolbox-init-container.1.md
+index a0ddc4d..627ade7 100644
+--- a/doc/toolbox-init-container.1.md
++++ b/doc/toolbox-init-container.1.md
+@@ -34,8 +34,9 @@ The entry point of a toolbox container customizes the container to fit the
+ current user by ensuring that it has a user that matches the one on the host,
+ and grants it `sudo` and `root` access.
+ 
+-Older versions of toolbox gave all containers the same hostname. The entry
+-point changes it to the name of the container.
++The name of a container can change, and older versions of toolbox gave all
++containers the same hostname. So the entry point sets the hostname to the
++current name of the container.
+ 
+ Crucial configuration files, such as `/etc/host.conf`, `/etc/hosts`,
+ `/etc/localtime`, `/etc/machine-id`, `/etc/resolv.conf` and `/etc/timezone`,
+diff --git a/doc/toolbox-rename.1.md b/doc/toolbox-rename.1.md
+new file mode 100644
+index 0000000..74141f4
+--- /dev/null
++++ b/doc/toolbox-rename.1.md
+@@ -0,0 +1,33 @@
++% toolbox-rename 1
++
++## NAME
++toolbox\-rename - Rename a toolbox container
++
++## SYNOPSIS
++**toolbox rename** *CONTAINER* *NAME*
++
++## DESCRIPTION
++
++Changes the name of a toolbox container to NAME. Everything in the container
++stays as it is. The container should have been created using the `toolbox
++create` command.
++
++The hostname in the container is its name. It changes when the container starts,
++so a running or paused container can't be renamed. Leave its sessions first, or
++stop it with `podman stop`.
++
++Without the name of a container, `toolbox enter` and `toolbox run` look for the
++default one, for example `fedora-toolbox-45`. After that one is renamed, use the
++new name with them.
++
++## EXAMPLES
++
++### Rename a toolbox container from `fedora-toolbox-45` to `work`
++
++```
++$ toolbox rename fedora-toolbox-45 work
++```
++
++## SEE ALSO
++
++`toolbox(1)`, `toolbox-create(1)`, `podman(1)`, `podman-rename(1)`
+diff --git a/doc/toolbox.1.md b/doc/toolbox.1.md
+index 577f85f..53644ae 100644
+--- a/doc/toolbox.1.md
++++ b/doc/toolbox.1.md
+@@ -91,7 +91,7 @@ Enter with: toolbox enter
+ 
+ ```
+ [user@hostname ~]$ toolbox enter
+-⬢[user@toolbox ~]$
++⬢[user@fedora-toolbox-45 ~]$
+ ```
+ 
+ ### Remove the toolbox container:
+@@ -151,6 +151,10 @@ Initialize a running container.
+ 
+ List existing toolbox containers and images.
+ 
++**toolbox-rename(1)**
++
++Rename a toolbox container.
++
+ **toolbox-rm(1)**
+ 
+ Remove one or more toolbox containers.
+diff --git a/src/cmd/completion.go b/src/cmd/completion.go
+index 4316362..c4c26f3 100644
+--- a/src/cmd/completion.go
++++ b/src/cmd/completion.go
+@@ -92,7 +92,7 @@ func completionContainerNames(_ *cobra.Command, _ []string, _ string) ([]string,
+ }
+ 
+ func completionContainerNamesFiltered(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+-	if cmd.Name() == "enter" && len(args) >= 1 {
++	if (cmd.Name() == "enter" || cmd.Name() == "rename") && len(args) >= 1 {
+ 		return nil, cobra.ShellCompDirectiveNoFileComp
+ 	}
+ 
+diff --git a/src/cmd/hostname.go b/src/cmd/hostname.go
+index b93e119..cd3711f 100644
+--- a/src/cmd/hostname.go
++++ b/src/cmd/hostname.go
+@@ -18,9 +18,14 @@ package cmd
+ 
+ import (
+ 	"os"
++	"os/user"
++	"path/filepath"
+ 	"strconv"
+ 	"strings"
+ 
++	"github.com/containers/toolbox/pkg/podman"
++	"github.com/containers/toolbox/pkg/utils"
++	"github.com/google/renameio/v2"
+ 	"github.com/sirupsen/logrus"
+ 	"golang.org/x/sys/unix"
+ )
+@@ -39,41 +44,73 @@ func getHostname(container string) string {
+ 	return strings.TrimRight(hostname, "-")
+ }
+ 
+-// getNameFromContainerEnv returns the name of the container from the content of /run/.containerenv, or an empty string.
+-func getNameFromContainerEnv(containerEnv string) string {
++// getFromContainerEnv returns a value from the content of /run/.containerenv, or an empty string.
++func getFromContainerEnv(containerEnv, key string) string {
+ 	for _, line := range strings.Split(containerEnv, "\n") {
+-		if value, ok := strings.CutPrefix(line, "name="); ok {
+-			name, err := strconv.Unquote(value)
++		if quoted, ok := strings.CutPrefix(line, key+"="); ok {
++			value, err := strconv.Unquote(quoted)
+ 			if err != nil {
+ 				return ""
+ 			}
+ 
+-			return name
++			return value
+ 		}
+ 	}
+ 
+ 	return ""
+ }
+ 
+-// replaceSharedHostname returns the hostname to change to, or an empty string if the current one stays. Older versions of
+-// toolbox gave one of two hostnames to all containers, and Podman can't change it after it created the container.
+-func replaceSharedHostname(current, container string) string {
+-	if current != "toolbx" && current != "toolbox" {
+-		return ""
++func getContainerNameFile(runtimeDirectory, id string) string {
++	return filepath.Join(runtimeDirectory, "container-"+id+".name")
++}
++
++// saveContainerName runs on the host before the container starts. Podman writes /run/.containerenv only at the first start
++// after the host booted, so the name there can be out of date.
++func saveContainerName(container podman.Container) {
++	runtimeDirectory, err := utils.GetRuntimeDirectory(currentUser)
++	if err != nil {
++		logrus.Debugf("Saving the name of container %s failed: %s", container.Name(), err)
++		return
+ 	}
+ 
+-	if hostname := getHostname(container); hostname != current {
+-		return hostname
++	nameFile := getContainerNameFile(runtimeDirectory, container.ID())
++	if err := renameio.WriteFile(nameFile, []byte(container.Name()), 0644); err != nil {
++		logrus.Debugf("Saving the name of container %s failed: %s", container.Name(), err)
+ 	}
++}
+ 
+-	return ""
++// getContainerName returns the name from saveContainerName. Without one, for example after 'podman start', it returns the
++// name from the content of /run/.containerenv.
++func getContainerName(runtimeDirectory, containerEnv string) string {
++	if id := getFromContainerEnv(containerEnv, "id"); id != "" {
++		name, err := os.ReadFile(getContainerNameFile(runtimeDirectory, id))
++		if err == nil && utils.IsContainerNameValid(string(name)) {
++			return string(name)
++		}
++	}
++
++	return getFromContainerEnv(containerEnv, "name")
+ }
+ 
+-// configureHostname runs inside the container. A wrong hostname is no reason to stop, so errors only go to the log.
+-func configureHostname() {
+-	current, err := os.Hostname()
++// isHostnameOfHost returns true if the container shares its hostname with the host, which must not change. That needs an
++// option that toolbox doesn't use. Without root on the host, the link is unreadable, and the kernel protects the host.
++func isHostnameOfHost() bool {
++	own, err := os.Readlink(filepath.Join(procDirectory, "self/ns/uts"))
+ 	if err != nil {
+-		logrus.Debugf("Configuring hostname: failed to get the current one: %s", err)
++		return true
++	}
++
++	// Toolbox containers share the process IDs of the host
++	host, err := os.Readlink(filepath.Join(procDirectory, "1/ns/uts"))
++	return err == nil && host == own
++}
++
++// configureHostname sets the hostname to the name of the container. Podman can't do it, because the hostname is fixed when
++// it creates a container, and the name can change later. Older versions of toolbox also gave all containers the same one.
++// A wrong hostname is no reason to stop, so errors only go to the log.
++func configureHostname(targetUser *user.User) {
++	if isHostnameOfHost() {
++		logrus.Debug("Configuring hostname: it belongs to the host")
+ 		return
+ 	}
+ 
+@@ -83,15 +120,21 @@ func configureHostname() {
+ 		return
+ 	}
+ 
+-	hostname := replaceSharedHostname(current, getNameFromContainerEnv(string(containerEnv)))
++	runtimeDirectory, err := utils.GetRuntimeDirectory(targetUser)
++	if err != nil {
++		logrus.Debugf("Configuring hostname: %s", err)
++		return
++	}
++
++	hostname := getHostname(getContainerName(runtimeDirectory, string(containerEnv)))
+ 	if hostname == "" {
+-		logrus.Debugf("Configuring hostname: keeping %s", current)
++		logrus.Debug("Configuring hostname: the name of the container is unknown")
+ 		return
+ 	}
+ 
+-	logrus.Debugf("Configuring hostname: changing %s to %s", current, hostname)
++	logrus.Debugf("Configuring hostname: %s", hostname)
+ 
+ 	if err := unix.Sethostname([]byte(hostname)); err != nil {
+-		logrus.Debugf("Configuring hostname: failed to change it: %s", err)
++		logrus.Debugf("Configuring hostname: failed to set it: %s", err)
+ 	}
+ }
+diff --git a/src/cmd/hostname_test.go b/src/cmd/hostname_test.go
+index d33d8c0..993ed00 100644
+--- a/src/cmd/hostname_test.go
++++ b/src/cmd/hostname_test.go
+@@ -17,6 +17,8 @@
+ package cmd
+ 
+ import (
++	"os"
++	"path/filepath"
+ 	"strings"
+ 	"testing"
+ 
+@@ -45,41 +47,64 @@ func TestGetHostname(t *testing.T) {
+ 	}
+ }
+ 
+-func TestGetNameFromContainerEnv(t *testing.T) {
++func TestGetContainerName(t *testing.T) {
++	const podmanEnv = "engine=\"podman-6.2.1\"\nname=\"old\"\nid=\"0123\"\nimage=\"name=x\"\n"
++
+ 	testCases := []struct {
+ 		name         string
+ 		containerEnv string
++		files        map[string]string
+ 		container    string
+ 	}{
+-		{"Podman", "engine=\"podman-6.2.1\"\nname=\"fedora-toolbox-45\"\nid=\"0123\"\n", "fedora-toolbox-45"},
+-		{"image before name", "image=\"name=x\"\nimagename=\"y\"\nname=\"z\"\n", "z"},
+-		{"empty", "", ""},
+-		{"no quotes", "name=z\n", ""},
++		{"saved", podmanEnv, map[string]string{"container-0123.name": "new"}, "new"},
++		{"not saved", podmanEnv, nil, "old"},
++		{"saved for another container", podmanEnv, map[string]string{"container-4567.name": "new"}, "old"},
++		{"saved without content", podmanEnv, map[string]string{"container-0123.name": ""}, "old"},
++		{"image before name", "image=\"name=x\"\nimagename=\"y\"\nname=\"z\"\n", nil, "z"},
++		{"empty", "", nil, ""},
++		{"no quotes", "name=z\n", nil, ""},
+ 	}
+ 
+ 	for _, tc := range testCases {
+ 		t.Run(tc.name, func(t *testing.T) {
+-			assert.Equal(t, tc.container, getNameFromContainerEnv(tc.containerEnv))
++			dir := t.TempDir()
++			for name, content := range tc.files {
++				assert.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0644))
++			}
++
++			assert.Equal(t, tc.container, getContainerName(dir, tc.containerEnv))
+ 		})
+ 	}
+ }
+ 
+-func TestReplaceSharedHostname(t *testing.T) {
++func TestIsHostnameOfHost(t *testing.T) {
+ 	testCases := []struct {
+-		current   string
+-		container string
+-		hostname  string
++		name   string
++		own    string
++		host   string
++		result bool
+ 	}{
+-		{"toolbx", "fedora-toolbox-45", "fedora-toolbox-45"},
+-		{"toolbox", "my_tools", "my-tools"},
+-		{"toolbox", "toolbox", ""},
+-		{"toolbx", "", ""},
+-		{"my-own-name", "fedora-toolbox-45", ""},
++		{"own", "uts:[2]", "uts:[1]", false},
++		{"of the host", "uts:[1]", "uts:[1]", true},
++		{"host unreadable", "uts:[2]", "", false},
++		{"own unreadable", "", "uts:[1]", true},
+ 	}
+ 
++	previous := procDirectory
++	defer func() { procDirectory = previous }()
++
+ 	for _, tc := range testCases {
+-		t.Run(tc.current+" "+tc.container, func(t *testing.T) {
+-			assert.Equal(t, tc.hostname, replaceSharedHostname(tc.current, tc.container))
++		t.Run(tc.name, func(t *testing.T) {
++			procDirectory = t.TempDir()
++			for process, target := range map[string]string{"self": tc.own, "1": tc.host} {
++				dir := filepath.Join(procDirectory, process, "ns")
++				assert.NoError(t, os.MkdirAll(dir, 0755))
++				if target != "" {
++					assert.NoError(t, os.Symlink(target, filepath.Join(dir, "uts")))
++				}
++			}
++
++			assert.Equal(t, tc.result, isHostnameOfHost())
+ 		})
+ 	}
+ }
+diff --git a/src/cmd/initContainer.go b/src/cmd/initContainer.go
+index 4859201..2cc541d 100644
+--- a/src/cmd/initContainer.go
++++ b/src/cmd/initContainer.go
+@@ -199,8 +199,6 @@ func initContainer(cmd *cobra.Command, args []string) error {
+ 		return errors.New(errMsg)
+ 	}
+ 
+-	configureHostname()
+-
+ 	if utils.PathExists("/run/host/etc") {
+ 		logrus.Debug("Path /run/host/etc exists")
+ 
+@@ -285,6 +283,8 @@ func initContainer(cmd *cobra.Command, args []string) error {
+ 		return fmt.Errorf("failed to look up user ID %s: %w", uidString, err)
+ 	}
+ 
++	configureHostname(targetUser)
++
+ 	cdiFileForNvidia, err := getCDIFileForNvidia(targetUser)
+ 	if err != nil {
+ 		return err
+diff --git a/src/cmd/rename.go b/src/cmd/rename.go
+new file mode 100644
+index 0000000..eebd9f4
+--- /dev/null
++++ b/src/cmd/rename.go
+@@ -0,0 +1,121 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"strings"
++
++	"github.com/containers/toolbox/pkg/podman"
++	"github.com/containers/toolbox/pkg/utils"
++	"github.com/sirupsen/logrus"
++	"github.com/spf13/cobra"
++)
++
++var renameCmd = &cobra.Command{
++	Use:               "rename CONTAINER NAME",
++	Short:             "Rename a toolbox container",
++	RunE:              rename,
++	ValidArgsFunction: completionContainerNamesFiltered,
++}
++
++func init() {
++	renameCmd.SetHelpFunc(renameHelp)
++	rootCmd.AddCommand(renameCmd)
++}
++
++func rename(cmd *cobra.Command, args []string) error {
++	if utils.IsInsideContainer() {
++		if !utils.IsInsideToolboxContainer() {
++			return errors.New("this is not a toolbox container")
++		}
++
++		exitCode, err := utils.ForwardToHost()
++		return &exitError{exitCode, err}
++	}
++
++	if len(args) != 2 {
++		var builder strings.Builder
++		fmt.Fprintf(&builder, "\"rename\" needs the name of a container and its new name\n")
++		fmt.Fprintf(&builder, "Run '%s --help' for usage.", executableBase)
++
++		errMsg := builder.String()
++		return errors.New(errMsg)
++	}
++
++	container, name := args[0], args[1]
++
++	if !utils.IsContainerNameValid(name) {
++		return createErrorInvalidContainer("NAME")
++	}
++
++	containerObj, err := podman.InspectContainer(container)
++	if err != nil {
++		logrus.Debugf("Inspecting container %s failed: %s", container, err)
++		return createErrorContainerNotFound(container)
++	}
++
++	if !containerObj.IsToolbx() {
++		return fmt.Errorf("%s is not a toolbox container", container)
++	}
++
++	// podman(1) also accepts the start of an ID, and that doesn't make the name taken
++	if other, err := podman.InspectContainer(name); err == nil && other.Name() == name {
++		return fmt.Errorf("container %s already exists", name)
++	}
++
++	// The container gets its hostname when it starts
++	if status := containerObj.Status(); status == "running" || status == "paused" {
++		var builder strings.Builder
++		fmt.Fprintf(&builder, "container %s is %s\n", container, status)
++		fmt.Fprintf(&builder, "Stop it with: podman stop %s", container)
++
++		errMsg := builder.String()
++		return errors.New(errMsg)
++	}
++
++	stderr, stderrBuffer := newPodmanStderr()
++	if err := podman.Rename(containerObj.ID(), name, stderr); err != nil {
++		summary := fmt.Sprintf("failed to rename container %s", container)
++		return createErrorPodman(summary, stderrBuffer.String())
++	}
++
++	return nil
++}
++
++func renameHelp(cmd *cobra.Command, args []string) {
++	if utils.IsInsideContainer() {
++		if !utils.IsInsideToolboxContainer() {
++			fmt.Fprintf(os.Stderr, "Error: this is not a toolbox container\n")
++			return
++		}
++
++		if _, err := utils.ForwardToHost(); err != nil {
++			fmt.Fprintf(os.Stderr, "Error: %s\n", err)
++			return
++		}
++
++		return
++	}
++
++	if err := showManual("toolbox-rename"); err != nil {
++		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
++		return
++	}
++}
+diff --git a/src/cmd/rename_test.go b/src/cmd/rename_test.go
+new file mode 100644
+index 0000000..985bb77
+--- /dev/null
++++ b/src/cmd/rename_test.go
+@@ -0,0 +1,93 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/containers/toolbox/pkg/utils"
++	"github.com/stretchr/testify/assert"
++)
++
++// A stand-in for podman(1). "0123" is the start of the ID of the container "good". It adds each renaming to FAKE_LOG.
++const fakePodmanForRename = `#!/bin/sh
++shift 2
++for last; do :; done
++inspect() {
++  echo "[{\"Id\": \"0123456789\", \"Name\": \"$1\", \"Config\": {\"Labels\": {\"$3\": \"true\"}}, \"State\": {\"Status\": \"$2\"}}]"
++}
++case "$1 $last" in
++  "inspect good" | "inspect 0123") inspect good exited com.github.containers.toolbox ;;
++  "inspect busy") inspect busy running com.github.containers.toolbox ;;
++  "inspect paused") inspect paused paused com.github.containers.toolbox ;;
++  "inspect other") inspect other exited other ;;
++  "inspect "*) exit 125 ;;
++  "rename broken") echo "Error: no space left" >&2; exit 125 ;;
++  "rename "*) echo "$2 $3" >>"$FAKE_LOG" ;;
++  *) exit 99 ;;
++esac
++`
++
++func TestRename(t *testing.T) {
++	if utils.IsInsideContainer() {
++		t.Skip("the command is forwarded to the host inside a container")
++	}
++
++	testCases := []struct {
++		name    string
++		args    []string
++		errMsg  string
++		renamed string
++	}{
++		{"good", []string{"good", "new"}, "", "0123456789 new\n"},
++		{"name like the start of an ID", []string{"good", "0123"}, "", "0123456789 0123\n"},
++		{"no arguments", nil, "needs the name of a container", ""},
++		{"one argument", []string{"good"}, "needs the name of a container", ""},
++		{"three arguments", []string{"good", "new", "newer"}, "needs the name of a container", ""},
++		{"invalid name", []string{"good", "new name"}, "invalid argument for 'NAME'", ""},
++		{"missing", []string{"missing", "new"}, "container missing not found", ""},
++		{"from elsewhere", []string{"other", "new"}, "other is not a toolbox container", ""},
++		{"same name", []string{"good", "good"}, "container good already exists", ""},
++		{"taken by another container", []string{"good", "other"}, "container other already exists", ""},
++		{"running", []string{"busy", "new"}, "container busy is running\nStop it with: podman stop busy", ""},
++		{"paused", []string{"paused", "new"}, "container paused is paused", ""},
++		{"failure of podman", []string{"good", "broken"}, "no space left", ""},
++	}
++
++	dir := t.TempDir()
++	assert.NoError(t, os.WriteFile(filepath.Join(dir, "podman"), []byte(fakePodmanForRename), 0755))
++	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
++
++	for _, tc := range testCases {
++		t.Run(tc.name, func(t *testing.T) {
++			log := filepath.Join(t.TempDir(), "log")
++			t.Setenv("FAKE_LOG", log)
++
++			err := rename(nil, tc.args)
++			if tc.errMsg == "" {
++				assert.NoError(t, err)
++			} else {
++				assert.ErrorContains(t, err, tc.errMsg)
++			}
++
++			data, _ := os.ReadFile(log)
++			assert.Equal(t, tc.renamed, string(data))
++		})
++	}
++}
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index 9601898..d2a0518 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -327,6 +327,8 @@ func runCommand(container string,
+ 			}
+ 		}
+ 
++		saveContainerName(containerObj)
++
+ 		startContainerTimestamp = time.Now()
+ 
+ 		logrus.Debugf("Starting container %s", container)
+diff --git a/src/meson.build b/src/meson.build
+index 41982cc..0195071 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -16,6 +16,8 @@ sources = files(
+   'cmd/initContainer.go',
+   'cmd/list.go',
+   'cmd/name_test.go',
++  'cmd/rename.go',
++  'cmd/rename_test.go',
+   'cmd/rm.go',
+   'cmd/rm_test.go',
+   'cmd/rmi.go',
+diff --git a/src/pkg/podman/podman.go b/src/pkg/podman/podman.go
+index 0575537..7606e54 100644
+--- a/src/pkg/podman/podman.go
++++ b/src/pkg/podman/podman.go
+@@ -420,6 +420,17 @@ func Start(container string, stderr io.Writer) error {
+ 	return nil
+ }
+ 
++func Rename(container, name string, stderr io.Writer) error {
++	logLevelString := LogLevel.String()
++	args := []string{"--log-level", logLevelString, "rename", container, name}
++
++	if err := shell.Run("podman", nil, nil, stderr, args...); err != nil {
++		return err
++	}
++
++	return nil
++}
++
+ func Stop(container string) error {
+ 	logLevelString := LogLevel.String()
+ 	args := []string{"--log-level", logLevelString, "stop", container}
+diff --git a/test/system/109-rename.bats b/test/system/109-rename.bats
+new file mode 100644
+index 0000000..6d923f1
+--- /dev/null
++++ b/test/system/109-rename.bats
+@@ -0,0 +1,78 @@
++# shellcheck shell=bats
++#
++# Copyright © 2027 Brett Gilio
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++#
++
++# bats file_tags=commands-options
++
++load 'libs/bats-support/load'
++load 'libs/bats-assert/load'
++load 'libs/helpers'
++
++setup() {
++  bats_require_minimum_version 1.10.0
++  cleanup_all
++}
++
++teardown() {
++  cleanup_all
++}
++
++@test "rename: A container, and its hostname" {
++  create_container before
++  "$TOOLBX" run --container before sudo touch /etc/kept
++
++  run --keep-empty-lines --separate-stderr "$TOOLBX" rename before after_1
++
++  assert_success
++  assert_output ""
++
++  run --keep-empty-lines --separate-stderr "$TOOLBX" run --container after_1 sh -c 'ls /etc/kept; uname -n'
++
++  assert_success
++  assert_line --index 0 "/etc/kept"
++  assert_line --index 1 "after-1"
++
++  run ! podman container exists before
++}
++
++@test "rename: Try a running container" {
++  create_container running
++  start_container running
++
++  run -1 --keep-empty-lines --separate-stderr "$TOOLBX" rename running new
++
++  # shellcheck disable=SC2154
++  lines=("${stderr_lines[@]}")
++  assert_line --index 0 "Error: container running is running"
++  assert_line --index 1 "Stop it with: podman stop running"
++}
++
++@test "rename: Try the name of another container" {
++  create_container first
++  create_container second
++
++  run -1 --keep-empty-lines --separate-stderr "$TOOLBX" rename first second
++
++  lines=("${stderr_lines[@]}")
++  assert_line --index 0 "Error: container second already exists"
++}
++
++@test "rename: Try a non-existent container" {
++  run -1 --keep-empty-lines --separate-stderr "$TOOLBX" rename nonexistent new
++
++  lines=("${stderr_lines[@]}")
++  assert_line --index 0 "Error: container nonexistent not found"
++}
+diff --git a/test/system/meson.build b/test/system/meson.build
+index c53add0..ca36f12 100644
+--- a/test/system/meson.build
++++ b/test/system/meson.build
+@@ -9,6 +9,7 @@ test_system = files(
+   '106-rm.bats',
+   '107-rmi.bats',
+   '108-completion.bats',
++  '109-rename.bats',
+   '201-ipc.bats',
+   '203-network.bats',
+   '206-user.bats',

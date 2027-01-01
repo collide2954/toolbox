@@ -8,3 +8,4 @@
 0008-cmd-run-Stop-the-container-after-its-last-session.patch
 0009-Write-the-name-as-toolbox-everywhere.patch
 0010-Name-the-host-of-each-container-after-the-container.patch
+0011-Add-a-command-that-renames-a-container.patch

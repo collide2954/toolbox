@@ -28,6 +28,7 @@ This branch has a series of patches and no source of toolbox. A script applies t
 | 0008 | A container runs until you stop it ([#114](https://github.com/containers/toolbox/issues/114)). If the terminal window closes, the command keeps running in the container ([#1400](https://github.com/containers/toolbox/issues/1400)). | The container stops after its last session, unless something else runs in it. The command ends with the window, unless `nohup` started it. |
 | 0009 | The name is Toolbx in messages, manuals and the hostname, and toolbox elsewhere. | It is toolbox everywhere that a user reads it. |
 | 0010 | All containers have the same hostname, so the prompt does not show which one it belongs to. | The hostname is the name of the container. |
+| 0011 | No command renames a container. | `toolbox rename` does it, and the hostname follows at the next start. |
 
 Patch 9 keeps the names that other programs or existing containers use: `/run/.toolbxenv`, the `toolbx-*` files in
 `/etc` of a container, the `TOOLBX_*` variables for the tests, and addresses on the web. Put a new patch before it in the
@@ -83,10 +84,10 @@ meson compile -C /var/tmp/toolbox-build
 
 2. Change one thing there and add a test that fails without the change. If a manual in `doc` describes the old
    behavior, correct it too. Commit it with one line that names the change.
-3. Write the commit as the next file of the series. This example is patch 11:
+3. Write the commit as the next file of the series. This example is patch 12:
 
    ```bash
-   git -C /var/tmp/toolbox-edit format-patch series --start-number 11 --text --zero-commit --no-signature --no-stat \
+   git -C /var/tmp/toolbox-edit format-patch series --start-number 12 --text --zero-commit --no-signature --no-stat \
      --output-directory "$PWD/patches"
    ls patches/*.patch | sed 's#.*/##' >patches/series
    ```
