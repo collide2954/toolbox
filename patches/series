@@ -9,3 +9,4 @@
 0009-Write-the-name-as-toolbox-everywhere.patch
 0010-Name-the-host-of-each-container-after-the-container.patch
 0011-Add-a-command-that-renames-a-container.patch
+0012-Don-t-let-background-processes-hold-the-files-of-the.patch

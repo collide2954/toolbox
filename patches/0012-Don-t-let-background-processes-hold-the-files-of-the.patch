@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 16:51:24 +0000
+Subject: [PATCH] Don't let background processes hold the files of the caller
+
+
+diff --git a/src/cmd/run.go b/src/cmd/run.go
+index d2a0518..b4ffa2f 100644
+--- a/src/cmd/run.go
++++ b/src/cmd/run.go
+@@ -1157,7 +1157,7 @@ func startP11KitServer() ([]string, error) {
+ 		"pkcs11:model=p11-kit-trust?write-protected=yes",
+ 	}
+ 
+-	if err := shell.Run("p11-kit", nil, nil, nil, serverArgs...); err != nil {
++	if err := shell.RunDetached("p11-kit", nil, serverArgs...); err != nil {
+ 		logrus.Debugf("%s failed: %s", logPrefix, err)
+ 		return nil, nil
+ 	}
+diff --git a/src/pkg/podman/podman.go b/src/pkg/podman/podman.go
+index 7606e54..5283f1d 100644
+--- a/src/pkg/podman/podman.go
++++ b/src/pkg/podman/podman.go
+@@ -413,7 +413,7 @@ func Start(container string, stderr io.Writer) error {
+ 	logLevelString := LogLevel.String()
+ 	args := []string{"--log-level", logLevelString, "start", container}
+ 
+-	if err := shell.Run("podman", nil, nil, stderr, args...); err != nil {
++	if err := shell.RunDetached("podman", stderr, args...); err != nil {
+ 		return err
+ 	}
+ 
+diff --git a/src/pkg/shell/shell.go b/src/pkg/shell/shell.go
+index 04b11b4..d820443 100644
+--- a/src/pkg/shell/shell.go
++++ b/src/pkg/shell/shell.go
+@@ -23,9 +23,11 @@ import (
+ 	"io"
+ 	"os"
+ 	"os/exec"
++	"strconv"
+ 	"syscall"
+ 
+ 	"github.com/sirupsen/logrus"
++	"golang.org/x/sys/unix"
+ )
+ 
+ // SignalError as the cause of a cancelled context sends its signal to the command, instead of SIGKILL
+@@ -104,3 +106,65 @@ func RunWithExitCode(name string, stdin io.Reader, stdout, stderr io.Writer, arg
+ 	exitCode, err := RunContextWithExitCode(ctx, name, stdin, stdout, stderr, arg...)
+ 	return exitCode, err
+ }
++
++// RunDetached is for commands that leave a process running. That process doesn't keep the files that the caller of toolbox
++// has open, because whoever waits for the end of such a file would wait as long as the process runs.
++func RunDetached(name string, stderr io.Writer, arg ...string) error {
++	if stderr == nil && logrus.GetLevel() >= logrus.DebugLevel {
++		stderr = os.Stderr
++	}
++
++	// With a pipe, toolbox itself would wait for the process
++	fd, err := unix.MemfdCreate("toolbox-stderr", unix.MFD_CLOEXEC)
++	if err != nil {
++		return fmt.Errorf("failed to create a file for the errors of %s(1): %w", name, err)
++	}
++
++	stderrFile := os.NewFile(uintptr(fd), "toolbox-stderr")
++	defer stderrFile.Close()
++
++	restore := closeInheritedFilesOnExec()
++	err = Run(name, nil, nil, stderrFile, arg...)
++	restore()
++
++	if stderr != nil {
++		if info, statErr := stderrFile.Stat(); statErr == nil {
++			io.Copy(stderr, io.NewSectionReader(stderrFile, 0, info.Size()))
++		}
++	}
++
++	return err
++}
++
++// closeInheritedFilesOnExec returns a function that undoes it, because 'podman exec --preserve-fds' needs the files later.
++// Go already opens its own files this way.
++func closeInheritedFilesOnExec() func() {
++	var changed []uintptr
++
++	entries, err := os.ReadDir("/proc/self/fd")
++	if err != nil {
++		logrus.Debugf("Reading the open files failed: %s", err)
++	}
++
++	for _, entry := range entries {
++		fd, err := strconv.Atoi(entry.Name())
++		if err != nil || fd <= 2 {
++			continue
++		}
++
++		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
++		if err != nil || flags&unix.FD_CLOEXEC != 0 {
++			continue
++		}
++
++		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, flags|unix.FD_CLOEXEC); err == nil {
++			changed = append(changed, uintptr(fd))
++		}
++	}
++
++	return func() {
++		for _, fd := range changed {
++			unix.FcntlInt(fd, unix.F_SETFD, 0)
++		}
++	}
++}
+diff --git a/src/pkg/shell/shell_test.go b/src/pkg/shell/shell_test.go
+index d5e6a9e..ed44d32 100644
+--- a/src/pkg/shell/shell_test.go
++++ b/src/pkg/shell/shell_test.go
+@@ -28,6 +28,7 @@ import (
+ 	"github.com/containers/toolbox/pkg/shell"
+ 	"github.com/sirupsen/logrus"
+ 	"github.com/stretchr/testify/assert"
++	"golang.org/x/sys/unix"
+ )
+ 
+ func TestShellRun(t *testing.T) {
+@@ -373,3 +374,34 @@ func (mock *outputMock) Write(p []byte) (n int, err error) {
+ 	mock.written = append(mock.written, p...)
+ 	return len(p), nil
+ }
++
++func TestRunDetachedKeepsNoFiles(t *testing.T) {
++	reader, writer, err := os.Pipe()
++	assert.NoError(t, err)
++	defer reader.Close()
++
++	// Files that toolbox inherits from its caller are open across execve(2)
++	_, err = unix.FcntlInt(writer.Fd(), unix.F_SETFD, 0)
++	assert.NoError(t, err)
++
++	var stderr strings.Builder
++	err = shell.RunDetached("sh", &stderr, "-c", "echo warning >&2; sleep 5 &")
++	assert.NoError(t, err)
++	assert.Equal(t, "warning\n", stderr.String())
++
++	flags, err := unix.FcntlInt(writer.Fd(), unix.F_GETFD, 0)
++	assert.NoError(t, err)
++	assert.Zero(t, flags&unix.FD_CLOEXEC, "later commands must inherit the file")
++
++	writer.Close()
++	assert.NoError(t, reader.SetReadDeadline(time.Now().Add(2*time.Second)))
++	_, err = reader.Read(make([]byte, 1))
++	assert.Equal(t, io.EOF, err, "the process in the background holds the file")
++}
++
++func TestRunDetachedError(t *testing.T) {
++	var stderr strings.Builder
++	err := shell.RunDetached("sh", &stderr, "-c", "echo reason >&2; exit 3")
++	assert.Error(t, err)
++	assert.Equal(t, "reason\n", stderr.String())
++}
+diff --git a/test/system/104-run.bats b/test/system/104-run.bats
+index 0723ba6..1e083bf 100644
+--- a/test/system/104-run.bats
++++ b/test/system/104-run.bats
+@@ -250,6 +250,19 @@ teardown() {
+   assert_output "running"
+ }
+ 
++@test "run: Don't hold the files of the caller while the container runs" {
++  create_container foo
++
++  # cat(1) ends when nothing has file descriptor 6 open any more
++  # shellcheck disable=SC2016
++  run timeout 15 bash -c '"$1" --verbose run --container foo bash -c "sleep 60 >/dev/null 2>&1 &" 6>&1 2>&1 >/dev/null | cat' \
++    bash "$TOOLBX"
++  assert_success
++
++  run podman inspect --format '{{.State.Status}}' foo
++  assert_output "running"
++}
++
+ @test "run: 'sudo id' inside the default container" {
+   create_default_container
+ 

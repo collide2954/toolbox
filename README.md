@@ -84,10 +84,10 @@ meson compile -C /var/tmp/toolbox-build
 
 2. Change one thing there and add a test that fails without the change. If a manual in `doc` describes the old
    behavior, correct it too. Commit it with one line that names the change.
-3. Write the commit as the next file of the series. This example is patch 12:
+3. Write the commit as the next file of the series. This example is patch 13:
 
    ```bash
-   git -C /var/tmp/toolbox-edit format-patch series --start-number 12 --text --zero-commit --no-signature --no-stat \
+   git -C /var/tmp/toolbox-edit format-patch series --start-number 13 --text --zero-commit --no-signature --no-stat \
      --output-directory "$PWD/patches"
    ls patches/*.patch | sed 's#.*/##' >patches/series
    ```
