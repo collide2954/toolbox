@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 04:04:06 +0000
-Subject: [PATCH 8/9] cmd/run: Stop the container after its last session
+Subject: [PATCH 08/11] cmd/run: Stop the container after its last session
 
 A container ran until somebody stopped it. Now each session holds a shared lock, and the last one stops the container if
 nothing else runs in its cgroup.
@@ -742,21 +742,44 @@ index 00fa369..04b11b4 100644
  	if err := cmd.Run(); err != nil {
  		if errors.Is(err, exec.ErrNotFound) {
 diff --git a/test/system/104-run.bats b/test/system/104-run.bats
-index 0cb10ac..3fae4d9 100644
+index 0cb10ac..89df888 100644
 --- a/test/system/104-run.bats
 +++ b/test/system/104-run.bats
-@@ -219,6 +219,35 @@ teardown() {
-   assert_line --index $((${#lines[@]}-1)) "Hello World"
+@@ -201,10 +201,11 @@ teardown() {
+ @test "run: 'echo \"Hello World\"' inside the default container" {
+   create_default_container
+ 
+-  run --keep-empty-lines "$TOOLBX" --verbose run echo "Hello World"
++  run --keep-empty-lines --separate-stderr "$TOOLBX" --verbose run echo "Hello World"
+ 
+   assert_success
+-  assert_line --index $((${#lines[@]}-1)) "Hello World"
++  assert_line --index 0 "Hello World"
++  assert [ ${#lines[@]} -eq 1 ]
  }
  
+ @test "run: 'echo \"Hello World\"' inside a restarted container" {
+@@ -213,10 +214,40 @@ teardown() {
+   start_container running
+   stop_container running
+ 
+-  run --keep-empty-lines "$TOOLBX" --verbose run --container running echo "Hello World"
++  run --keep-empty-lines --separate-stderr "$TOOLBX" --verbose run --container running echo "Hello World"
++
++  assert_success
++  assert_line --index 0 "Hello World"
++  assert [ ${#lines[@]} -eq 1 ]
++}
++
 +@test "run: Stop the container after its last session" {
 +  create_container foo
-+
+ 
 +  "$TOOLBX" run --container foo sleep 10 3>&- &
 +  local session=$!
 +
 +  run "$TOOLBX" run --container foo true
-+  assert_success
+   assert_success
+-  assert_line --index $((${#lines[@]}-1)) "Hello World"
 +
 +  run podman inspect --format '{{.State.Status}}' foo
 +  assert_output "running"
@@ -776,8 +799,6 @@ index 0cb10ac..3fae4d9 100644
 +
 +  run podman inspect --format '{{.State.Status}}' foo
 +  assert_output "running"
-+}
-+
- @test "run: 'sudo id' inside the default container" {
-   create_default_container
+ }
  
+ @test "run: 'sudo id' inside the default container" {

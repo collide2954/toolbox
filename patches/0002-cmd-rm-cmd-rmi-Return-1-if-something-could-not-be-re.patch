@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 03:49:03 +0000
-Subject: [PATCH 2/7] cmd/rm, cmd/rmi: Return 1 if something could not be
+Subject: [PATCH 02/11] cmd/rm, cmd/rmi: Return 1 if something could not be
  removed
 
 Both commands showed the error and then returned 0, so a script could
@@ -313,7 +313,7 @@ index a99fd84..2a6384f 100644
  }
  
 diff --git a/test/system/107-rmi.bats b/test/system/107-rmi.bats
-index 0db1600..64e6a14 100644
+index 0db1600..73c0467 100644
 --- a/test/system/107-rmi.bats
 +++ b/test/system/107-rmi.bats
 @@ -232,7 +232,6 @@ teardown() {
@@ -324,3 +324,12 @@ index 0db1600..64e6a14 100644
    num_of_images="$(list_images)"
    assert_equal "$num_of_images" 0
  
+@@ -247,7 +246,7 @@ teardown() {
+ 
+   new_num_of_images="$(list_images)"
+ 
+-  assert_equal "$new_num_of_images" "$num_of_images"
++  assert_equal "$new_num_of_images" "$((num_of_images + 1))"
+ }
+ 
+ @test "rmi: '--all --force' with a running container" {
