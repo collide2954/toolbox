@@ -1,0 +1,340 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brett Gilio <194427610+collide2954@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:37:56 +0000
+Subject: [PATCH] Name the host of each container after the container
+
+All containers had the hostname "toolbox", so a prompt did not show which container it belonged to. The hostname is now the
+name of the container.
+
+Podman cannot change the hostname after it created a container. The entry point does it at the next start, if the container
+still has one of the two hostnames that toolbox used before.
+
+diff --git a/doc/toolbox-create.1.md b/doc/toolbox-create.1.md
+index 2b61f53..d208f7d 100644
+--- a/doc/toolbox-create.1.md
++++ b/doc/toolbox-create.1.md
+@@ -30,6 +30,10 @@ image had a tag, then the tag is included in the name of the container, but
+ it's separated by a hyphen, not a colon. A different name can be assigned by
+ using the CONTAINER argument.
+ 
++The hostname of the container is its name, so the prompt shows which container
++it belongs to. Dots and underscores become hyphens, and the hostname has at
++most 63 characters.
++
+ ### Container Configuration
+ 
+ Toolbox environments have seamless access to the user’s home directory, the
+diff --git a/doc/toolbox-init-container.1.md b/doc/toolbox-init-container.1.md
+index 539268b..a0ddc4d 100644
+--- a/doc/toolbox-init-container.1.md
++++ b/doc/toolbox-init-container.1.md
+@@ -34,6 +34,9 @@ The entry point of a toolbox container customizes the container to fit the
+ current user by ensuring that it has a user that matches the one on the host,
+ and grants it `sudo` and `root` access.
+ 
++Older versions of toolbox gave all containers the same hostname. The entry
++point changes it to the name of the container.
++
+ Crucial configuration files, such as `/etc/host.conf`, `/etc/hosts`,
+ `/etc/localtime`, `/etc/machine-id`, `/etc/resolv.conf` and `/etc/timezone`,
+ inside the container are kept synchronized with the host. The entry point also
+diff --git a/src/cmd/create.go b/src/cmd/create.go
+index c2c06e8..9958234 100644
+--- a/src/cmd/create.go
++++ b/src/cmd/create.go
+@@ -442,7 +442,7 @@ func createContainer(container, image, release, authFile string, showCommandToEn
+ 	createArgs = append(createArgs, xdgRuntimeDirEnv...)
+ 
+ 	createArgs = append(createArgs, []string{
+-		"--hostname", "toolbox",
++		"--hostname", getHostname(container),
+ 		"--ipc", "host",
+ 		"--label", "com.github.containers.toolbox=true",
+ 	}...)
+diff --git a/src/cmd/hostname.go b/src/cmd/hostname.go
+new file mode 100644
+index 0000000..b93e119
+--- /dev/null
++++ b/src/cmd/hostname.go
+@@ -0,0 +1,97 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"os"
++	"strconv"
++	"strings"
++
++	"github.com/sirupsen/logrus"
++	"golang.org/x/sys/unix"
++)
++
++// hostnameLengthMax is the limit for one label in DNS. The limit of Linux is one more.
++const hostnameLengthMax = 63
++
++// getHostname returns the hostname for a container. Dots and underscores become hyphens, because a hostname can't have an
++// underscore, and prompts cut it at the first dot.
++func getHostname(container string) string {
++	hostname := strings.NewReplacer(".", "-", "_", "-").Replace(container)
++	if len(hostname) > hostnameLengthMax {
++		hostname = hostname[:hostnameLengthMax]
++	}
++
++	return strings.TrimRight(hostname, "-")
++}
++
++// getNameFromContainerEnv returns the name of the container from the content of /run/.containerenv, or an empty string.
++func getNameFromContainerEnv(containerEnv string) string {
++	for _, line := range strings.Split(containerEnv, "\n") {
++		if value, ok := strings.CutPrefix(line, "name="); ok {
++			name, err := strconv.Unquote(value)
++			if err != nil {
++				return ""
++			}
++
++			return name
++		}
++	}
++
++	return ""
++}
++
++// replaceSharedHostname returns the hostname to change to, or an empty string if the current one stays. Older versions of
++// toolbox gave one of two hostnames to all containers, and Podman can't change it after it created the container.
++func replaceSharedHostname(current, container string) string {
++	if current != "toolbx" && current != "toolbox" {
++		return ""
++	}
++
++	if hostname := getHostname(container); hostname != current {
++		return hostname
++	}
++
++	return ""
++}
++
++// configureHostname runs inside the container. A wrong hostname is no reason to stop, so errors only go to the log.
++func configureHostname() {
++	current, err := os.Hostname()
++	if err != nil {
++		logrus.Debugf("Configuring hostname: failed to get the current one: %s", err)
++		return
++	}
++
++	containerEnv, err := os.ReadFile("/run/.containerenv")
++	if err != nil {
++		logrus.Debugf("Configuring hostname: failed to read /run/.containerenv: %s", err)
++		return
++	}
++
++	hostname := replaceSharedHostname(current, getNameFromContainerEnv(string(containerEnv)))
++	if hostname == "" {
++		logrus.Debugf("Configuring hostname: keeping %s", current)
++		return
++	}
++
++	logrus.Debugf("Configuring hostname: changing %s to %s", current, hostname)
++
++	if err := unix.Sethostname([]byte(hostname)); err != nil {
++		logrus.Debugf("Configuring hostname: failed to change it: %s", err)
++	}
++}
+diff --git a/src/cmd/hostname_test.go b/src/cmd/hostname_test.go
+new file mode 100644
+index 0000000..d33d8c0
+--- /dev/null
++++ b/src/cmd/hostname_test.go
+@@ -0,0 +1,85 @@
++/*
++ * Copyright © 2027 Brett Gilio
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package cmd
++
++import (
++	"strings"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++)
++
++func TestGetHostname(t *testing.T) {
++	testCases := []struct {
++		container string
++		hostname  string
++	}{
++		{"fedora-toolbox-45", "fedora-toolbox-45"},
++		{"rhel-toolbox-9.6", "rhel-toolbox-9-6"},
++		{"my_tools", "my-tools"},
++		{"Work", "Work"},
++		{"tools-", "tools"},
++		{"a._-", "a"},
++		{strings.Repeat("a", 80), strings.Repeat("a", 63)},
++		{strings.Repeat("a", 62) + ".bc", strings.Repeat("a", 62)},
++	}
++
++	for _, tc := range testCases {
++		t.Run(tc.container, func(t *testing.T) {
++			assert.Equal(t, tc.hostname, getHostname(tc.container))
++		})
++	}
++}
++
++func TestGetNameFromContainerEnv(t *testing.T) {
++	testCases := []struct {
++		name         string
++		containerEnv string
++		container    string
++	}{
++		{"Podman", "engine=\"podman-6.2.1\"\nname=\"fedora-toolbox-45\"\nid=\"0123\"\n", "fedora-toolbox-45"},
++		{"image before name", "image=\"name=x\"\nimagename=\"y\"\nname=\"z\"\n", "z"},
++		{"empty", "", ""},
++		{"no quotes", "name=z\n", ""},
++	}
++
++	for _, tc := range testCases {
++		t.Run(tc.name, func(t *testing.T) {
++			assert.Equal(t, tc.container, getNameFromContainerEnv(tc.containerEnv))
++		})
++	}
++}
++
++func TestReplaceSharedHostname(t *testing.T) {
++	testCases := []struct {
++		current   string
++		container string
++		hostname  string
++	}{
++		{"toolbx", "fedora-toolbox-45", "fedora-toolbox-45"},
++		{"toolbox", "my_tools", "my-tools"},
++		{"toolbox", "toolbox", ""},
++		{"toolbx", "", ""},
++		{"my-own-name", "fedora-toolbox-45", ""},
++	}
++
++	for _, tc := range testCases {
++		t.Run(tc.current+" "+tc.container, func(t *testing.T) {
++			assert.Equal(t, tc.hostname, replaceSharedHostname(tc.current, tc.container))
++		})
++	}
++}
+diff --git a/src/cmd/initContainer.go b/src/cmd/initContainer.go
+index be7db6c..4859201 100644
+--- a/src/cmd/initContainer.go
++++ b/src/cmd/initContainer.go
+@@ -199,6 +199,8 @@ func initContainer(cmd *cobra.Command, args []string) error {
+ 		return errors.New(errMsg)
+ 	}
+ 
++	configureHostname()
++
+ 	if utils.PathExists("/run/host/etc") {
+ 		logrus.Debug("Path /run/host/etc exists")
+ 
+diff --git a/src/meson.build b/src/meson.build
+index ed34c87..41982cc 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -11,6 +11,8 @@ sources = files(
+   'cmd/create_test.go',
+   'cmd/enter.go',
+   'cmd/help.go',
++  'cmd/hostname.go',
++  'cmd/hostname_test.go',
+   'cmd/initContainer.go',
+   'cmd/list.go',
+   'cmd/name_test.go',
+diff --git a/test/system/220-environment-variables.bats b/test/system/220-environment-variables.bats
+index f0aa9f4..27643cb 100644
+--- a/test/system/220-environment-variables.bats
++++ b/test/system/220-environment-variables.bats
+@@ -428,7 +428,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 --regexp "^(toolbox|$HOSTNAME)$"
++  assert_line --index 0 --regexp "^($(get_system_id)-toolbox-$(get_system_version | tr . -)|$HOSTNAME)$"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -439,7 +439,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro arch bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbox"
++  assert_line --index 0 "arch-toolbox-latest"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -461,7 +461,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro eln bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbox"
++  assert_line --index 0 "eln-toolbox-latest"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -472,7 +472,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro rhel --release 8.10 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbox"
++  assert_line --index 0 "rhel-toolbox-8-10"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -483,7 +483,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro ubuntu --release 16.04 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbox"
++  assert_line --index 0 "ubuntu-toolbox-16-04"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -494,7 +494,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro ubuntu --release 18.04 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbox"
++  assert_line --index 0 "ubuntu-toolbox-18-04"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }
+@@ -505,7 +505,7 @@ teardown_file() {
+   run --keep-empty-lines --separate-stderr "$TOOLBX" run --distro ubuntu --release 20.04 bash -c 'echo "$HOSTNAME"'
+ 
+   assert_success
+-  assert_line --index 0 "toolbox"
++  assert_line --index 0 "ubuntu-toolbox-20-04"
+   assert [ ${#lines[@]} -eq 1 ]
+   assert [ ${#stderr_lines[@]} -eq 0 ]
+ }

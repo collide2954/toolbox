@@ -7,3 +7,4 @@
 0007-cmd-run-Start-p11-kit-server-again-if-it-was-killed.patch
 0008-cmd-run-Stop-the-container-after-its-last-session.patch
 0009-Write-the-name-as-toolbox-everywhere.patch
+0010-Name-the-host-of-each-container-after-the-container.patch
